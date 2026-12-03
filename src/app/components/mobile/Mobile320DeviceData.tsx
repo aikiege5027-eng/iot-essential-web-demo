@@ -108,7 +108,11 @@ export function Mobile320DeviceData({ language, serial, sensors, floors, skipped
         title={t.title}
         language={language}
         onBack={onBack}
-        extra={<button type="button" onClick={onRefresh} className="cursor-pointer rounded-sm border-0 bg-transparent p-1 text-body font-normal text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-base">{t.refresh}</button>}
+        extra={<>
+          {/* 楼层信息不区分数据来源，该页签下不显示切换 */}
+          {sml && tab !== "floor" && <SmlSourceFilter language={language} value={source} onChange={setSource} />}
+          <button type="button" onClick={onRefresh} className="cursor-pointer rounded-sm border-0 bg-transparent p-1 text-body font-normal text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-base">{t.refresh}</button>
+        </>}
       />
       <div className="flex-1 px-4 pb-4">
         {unconfigured.length > 0 && <RegistrationNotice message={t.sensorIncomplete} />}
@@ -128,7 +132,6 @@ export function Mobile320DeviceData({ language, serial, sensors, floors, skipped
           />
         </StickyTabBar>
         <div className="mt-4 flex flex-col gap-3">
-          {sml && tab !== "floor" && <SmlSourceFilter language={language} value={source} onChange={setSource} className="mb-1" />}
           {tab === "module" && <ModuleTab language={language} serial={serial} sensors={sensors} paired={paired} unconfigured={unconfigured} sml={sml} source={source} />}
           {tab === "floor" && <FloorTab language={language} floors={floors} skipped={skipped} onFloorLabels={onFloorLabels} />}
           {tab === "realtime" && <RealtimeTab language={language} sensors={sensors.filter((sensor) => !unconfigured.includes(sensor.kind))} paired={paired} skipped={skipped} sml={sml} source={source} />}

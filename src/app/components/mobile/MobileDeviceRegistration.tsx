@@ -67,7 +67,7 @@ function copy(language: MobileLang) {
         verified: "设备号验证成功",
         next: "下一步",
         serial: "DTU 序列号",
-        serialValidation: "DTU序列号验证",
+        serialValidation: "DTU/SML序列号验证",
         serialHint: "扫描DTU上的二维码或手动输入序列号",
         serialPlaceholder: "请输入序列号",
         serialRequired: "请输入 DTU 序列号",
@@ -95,7 +95,7 @@ function copy(language: MobileLang) {
         verified: "Equipment number validated",
         next: "Next",
         serial: "DTU serial number",
-        serialValidation: "DTU serial validation",
+        serialValidation: "DTU/SML serial validation",
         serialHint: "Scan the QR code on the DTU or enter its serial number manually",
         serialPlaceholder: "Enter the serial number",
         serialRequired: "Enter the DTU serial number",
@@ -117,7 +117,7 @@ function lifecycleLabel(lifecycle: StandardLifecycle, language: MobileLang) {
   return labels[lifecycle];
 }
 
-export function MobileDeviceRegistration({ language, onReturnHome }: { language: MobileLang; onReturnHome?: () => void }) {
+export function MobileDeviceRegistration({ language, onReturnHome, resetRequest = 0 }: { language: MobileLang; onReturnHome?: () => void; /** 每次加 1：顶部菜单再次点「设备注册」，回到输入设备号的首页（数据还在加载时先弹「设备注册尚未完成」）。 */ resetRequest?: number }) {
   const t = copy(language);
   const [phase, setPhase] = useState<Phase>("equipment");
   const [equipment, setEquipment] = useState("");
@@ -199,6 +199,15 @@ export function MobileDeviceRegistration({ language, onReturnHome }: { language:
       if (equipment === REGISTERED_310_EQUIPMENT_NUMBER || equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER || equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER) {
         setRegistered310(true);
         setSmlPending(equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER);
+        setTab("module");
+        setPhase("connection310data");
+        return;
+      }
+      // 已经注册过 SML 的全新 SML 设备（00000000）：再次输入设备号直接进设备数据页，底部只有「解绑」。
+      const registeredSmlDevice = equipment === SML_DEVICE_EQUIPMENT_NUMBER ? getRegisteredSml(equipment) : null;
+      if (registeredSmlDevice) {
+        setRegistered310(true);
+        setSerial(registeredSmlDevice.serial);
         setTab("module");
         setPhase("connection310data");
         return;
@@ -437,6 +446,17 @@ export function MobileDeviceRegistration({ language, onReturnHome }: { language:
     MessagePlugin.success(language === "cn" ? "正在重新同步设备数据" : "Restarting device data synchronisation", 3000);
   };
 
+  // 顶部菜单再次点「设备注册」：设备数据还在加载（缓冲）时先弹「设备注册尚未完成」，否则直接回到输入设备号的首页。
+  // 310 / SML 设备数据页（connection310data）由 Mobile310RegistrationFlow 自己判断是否还在加载。
+  const lastResetRequest = useRef(resetRequest);
+  useEffect(() => {
+    if (resetRequest === lastResetRequest.current) return;
+    lastResetRequest.current = resetRequest;
+    if (phase === "connection310data") return;
+    if (phase === "standard" && standardLifecycle !== "ready") setIncompleteOpen(true);
+    else reset();
+  }, [resetRequest]);
+
   const handleBack = () => {
     if (["standard", "config320", "connecting", "installing", "postcheck"].includes(phase)) setIncompleteOpen(true);
     else if (phase === "serial") setPhase("confirmed");
@@ -555,7 +575,7 @@ export function MobileDeviceRegistration({ language, onReturnHome }: { language:
   }
 
   if (phase === "connection310data") {
-    return <Mobile310RegistrationFlow language={language} onRestart={reset} onReturnHome={onReturnHome} registered={registered310} smlPending={registered310 && smlPending} mainModule={equipment === SML_DEVICE_EQUIPMENT_NUMBER ? { title: "SML", serial: serial.trim() } : undefined} cloudModules={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? CLOUD_MODULES_310_SML : undefined} device={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? DEVICE_INFO_310_SML : equipment === SML_DEVICE_EQUIPMENT_NUMBER || equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? createSmlDeviceInfo(equipment) : undefined} initialSml={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? getRegisteredSml(equipment) ?? null : equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? (getRegisteredSml(equipment) === undefined ? { serial: DEMO_SML_SERIAL, software: "1.0.4", registrationTime: "2026/03/02 00:00:00" } : getRegisteredSml(equipment)) : null} cloudPending={equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER} initialCloudSerial={equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? getRegisteredCloudSerial(equipment) : null} onCloudChange={(serial) => setRegisteredCloudSerial(equipment, serial)} onSmlChange={(next) => setRegisteredSml(equipment, next)} />;
+    return <Mobile310RegistrationFlow language={language} resetRequest={resetRequest} onRestart={reset} onReturnHome={onReturnHome} registered={registered310} smlPending={registered310 && smlPending} mainModule={equipment === SML_DEVICE_EQUIPMENT_NUMBER ? { title: "SML", serial: serial.trim() } : undefined} cloudModules={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? CLOUD_MODULES_310_SML : undefined} device={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? DEVICE_INFO_310_SML : equipment === SML_DEVICE_EQUIPMENT_NUMBER || equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? createSmlDeviceInfo(equipment) : undefined} initialSml={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? getRegisteredSml(equipment) ?? null : equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? (getRegisteredSml(equipment) === undefined ? { serial: DEMO_SML_SERIAL, software: "1.0.4", registrationTime: "2026/03/02 00:00:00" } : getRegisteredSml(equipment)) : null} cloudPending={equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER} initialCloudSerial={equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? getRegisteredCloudSerial(equipment) : null} onCloudChange={(serial) => setRegisteredCloudSerial(equipment, serial)} onSmlChange={(next) => setRegisteredSml(equipment, next)} />;
   }
 
   if (phase === "connecting") {

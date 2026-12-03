@@ -2308,7 +2308,7 @@ export default function Events({
           <Frame3 language={language} onLanguageChange={toggleLanguage} user={displayUser} onLogout={onLogout} onSwitchAccount={onSwitchAccount} taskBadgeCount={taskBadgeCount ?? 2} notifications={notifications ?? []} onMarkNotificationsRead={() => onMarkNotificationsRead?.()} onOpenApprovalCenter={() => { setApprovalTab("pending"); handleSidebarItemChange("approval-center"); }} onOpenFeedback={() => handleSidebarItemChange("feedback")} onOpenTaskList={() => handleSidebarItemChange("task-list")} onOpenMessageCenter={() => handleSidebarItemChange("message-center")} />
         </>}
       >
-        <p className="rounded-sm border border-stroke bg-secondarycontainer px-2 py-1 whitespace-nowrap text-foot12 text-disabled">Demo</p>
+        <p className="-ml-5 rounded-sm border border-stroke bg-secondarycontainer px-2 py-1 whitespace-nowrap text-foot12 text-disabled">Demo（调整窗口尺寸，自动响应为Mobile）</p>
       </TopNav>
 
       {/* 侧边导航 —— 设计系统组件。宽度（展开 232 / 折叠 64）由组件内部控制，

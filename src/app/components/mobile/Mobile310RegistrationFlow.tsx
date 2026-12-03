@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StickyTabBar } from "./StickyTabBar";
-import { Button } from "tdesign-react";
+import { Button, Radio } from "tdesign-react";
 import MobileDialog from "tdesign-mobile-react/es/dialog/Dialog";
 import MobileMessage from "tdesign-mobile-react/es/message/Message";
 import { MobileDeviceDetailTabs } from "../device-detail/DeviceDetailTabs";
@@ -23,7 +23,6 @@ import {
 import { MobileBottomBar, MobilePageTitle, type MobileLang } from "./MobileShell";
 import { RegistrationSmlDialog } from "./RegistrationSmlDialog";
 import { RegistrationSmlUnbindDialog } from "./RegistrationSmlUnbindDialog";
-import { TagFilterButton } from "../TagFilterButton";
 import { CONNECTION_310_REGISTRATION_DATA, createCloudModules, type CloudModule, type RegistrationDeviceInfo } from "../../data/deviceRegistration";
 import realtimeLoadingIllustration from "../../../assets/registration-310-realtime-loading.svg";
 import realtimeFailedIllustration from "../../../assets/registration-310-realtime-failed.svg";
@@ -44,7 +43,7 @@ function formatNow() {
 const copy = {
   cn: {
     title: "设备数据", refresh: "刷新", module: "模块信息", realtime: "实时数据", complete: "完成",
-    offlineNotice: "请检查设备号、DTU序列号是否正确，网络连接是否正确，待DTU上电后，自动完成注册。",
+    offlineNotice: "请检查设备号、DTU/SML序列号是否正确，网络连接是否正确，待DTU/SML上电后，自动完成注册。",
     loadingNotice: "请确保控制器加载成功，并获取实时数据后，完成设备注册。",
     project: "所属项目", address: "项目地址", serial: "序列号", software: "软件版本", registration: "注册状态", registrationTime: "注册时间",
     offline: "未上线", online: "在线", registered: "已注册", submodule: "子模块", childModule: "子模块", submoduleInfo: "子模块信息", loading: "子模块数据加载中", failed: "加载失败", zeroSeconds: "00秒前", updated: "更新时间",
@@ -57,7 +56,7 @@ const copy = {
   },
   en: {
     title: "Device Data", refresh: "Refresh", module: "Module Info", realtime: "Live Data", complete: "Complete",
-    offlineNotice: "Check device, DTU and network before registration.",
+    offlineNotice: "Check device, DTU/SML and network before registration.",
     loadingNotice: "Load controller and live data before registration.",
     project: "Project", address: "Address", serial: "Serial", software: "Software version", registration: "Registration", registrationTime: "Registration time",
     offline: "Offline", online: "Online", registered: "Registered", submodule: "Submodule", childModule: "Child", submoduleInfo: "Submodule information", loading: "Loading submodule data", failed: "Load failed", zeroSeconds: "0 sec ago", updated: "Updated",
@@ -74,19 +73,19 @@ const copy = {
 export function createSmlRegistration(serial: string): SmlRegistration {
   return { serial, software: SML_DEMO_SOFTWARE, registrationTime: formatNow() };
 }
-/** 模块信息 / 实时数据页签下的「SML / 云管家」数据切换标签（310 与 320 共用）。 */
-export function SmlSourceFilter({ language, value, onChange, className = "" }: { language: MobileLang; value: DataSource; onChange: (value: DataSource) => void; className?: string }) {
+/** 设备数据标题栏右侧的「SML / 云管家」数据切换（310 与 320 共用）：TDesign Radio 按钮组最小档 small（24 高），与 PlatformQuickSwitch 同款。 */
+export function SmlSourceFilter({ language, value, onChange }: { language: MobileLang; value: DataSource; onChange: (value: DataSource) => void }) {
   const t = copy[language];
   return (
-    <div role="group" aria-label={t.dataSource} className={`flex gap-2 ${className}`}>
-      <TagFilterButton size="large" label={t.smlTag} active={value === "sml"} onClick={() => onChange("sml")} />
-      <TagFilterButton size="large" label={t.cloudTag} active={value === "cloud"} onClick={() => onChange("cloud")} />
-    </div>
+    <Radio.Group variant="default-filled" size="small" value={value} onChange={(next) => onChange(next as DataSource)} aria-label={t.dataSource} className="shrink-0">
+      <Radio.Button value="sml">{t.smlTag}</Radio.Button>
+      <Radio.Button value="cloud">{t.cloudTag}</Radio.Button>
+    </Radio.Group>
   );
 }
 /** Mobile-only Connection 310 post-registration flow for the exact 31031031 fixture. */
 /** `registered`：已注册设备（31031000），直接显示已同步完成的数据，没有注册完成弹窗和底部「完成」按钮。 */
-export function Mobile310RegistrationFlow({ language, onRestart, onReturnHome, registered = false, smlPending = false, mainModule, cloudModules, device, initialSml = null, onSmlChange, cloudPending = false, initialCloudSerial = null, onCloudChange }: { language: MobileLang; onRestart: () => void; onReturnHome?: () => void; registered?: boolean; smlPending?: boolean; mainModule?: { title: string; serial: string }; /** 云管家侧的完整模块列表（多个主模块 + 子模块）；不传则沿用单个 Connection 310 + 子模块。 */ cloudModules?: CloudModule[]; /** 设备卡片信息；不传则用默认演示设备。 */ device?: RegistrationDeviceInfo; /** 进入页面时这台设备已经注册过的 SML（再次进入同一设备号时带出）。 */ initialSml?: SmlRegistration | null; /** SML 注册 / 解绑后通知外层保存，供再次进入时带出。 */ onSmlChange?: (sml: SmlRegistration | null) => void; /** 设备已注册 SML、云管家尚未注册（LCE 设备 00000001）：顶部提示补注册云管家，注册后云管家数据加载进来。 */ cloudPending?: boolean; /** 云管家早已补注册过时带出（再次进入同一设备号）。 */ initialCloudSerial?: string | null; /** 补注册云管家后通知外层保存序列号。 */ onCloudChange?: (serial: string) => void }) {
+export function Mobile310RegistrationFlow({ language, resetRequest = 0, onRestart, onReturnHome, registered = false, smlPending = false, mainModule, cloudModules, device, initialSml = null, onSmlChange, cloudPending = false, initialCloudSerial = null, onCloudChange }: { language: MobileLang; /** 顶部菜单再次点「设备注册」时加 1：还在加载就弹「设备注册尚未完成」，否则直接回首页。 */ resetRequest?: number; onRestart: () => void; onReturnHome?: () => void; registered?: boolean; smlPending?: boolean; mainModule?: { title: string; serial: string }; /** 云管家侧的完整模块列表（多个主模块 + 子模块）；不传则沿用单个 Connection 310 + 子模块。 */ cloudModules?: CloudModule[]; /** 设备卡片信息；不传则用默认演示设备。 */ device?: RegistrationDeviceInfo; /** 进入页面时这台设备已经注册过的 SML（再次进入同一设备号时带出）。 */ initialSml?: SmlRegistration | null; /** SML 注册 / 解绑后通知外层保存，供再次进入时带出。 */ onSmlChange?: (sml: SmlRegistration | null) => void; /** 设备已注册 SML、云管家尚未注册（LCE 设备 00000001）：顶部提示补注册云管家，注册后云管家数据加载进来。 */ cloudPending?: boolean; /** 云管家早已补注册过时带出（再次进入同一设备号）。 */ initialCloudSerial?: string | null; /** 补注册云管家后通知外层保存序列号。 */ onCloudChange?: (serial: string) => void }) {
   const t = copy[language];
   const [state, setState] = useState<Connection310State>(registered ? "ready" : "offline");
   const [tab, setTab] = useState<Connection310Tab>("module");
@@ -123,7 +122,17 @@ export function Mobile310RegistrationFlow({ language, onRestart, onReturnHome, r
 
   useEffect(() => {
     if (state === "ready" && !registered) setCompleteOpen(true);
+    // 全新注册的 SML 设备（00000000）数据同步完成即算注册成功，记下来；再次输入设备号时直接进设备数据页。
+    if (state === "ready" && !registered && mainModule) onSmlChange?.(createSmlRegistration(mainModule.serial));
   }, [state, registered]);
+
+  const lastResetRequest = useRef(resetRequest);
+  useEffect(() => {
+    if (resetRequest === lastResetRequest.current) return;
+    lastResetRequest.current = resetRequest;
+    if (!registered && state !== "ready") setPendingOpen(true);
+    else onRestart();
+  }, [resetRequest]);
 
   const refresh = () => {
     if (state !== "refreshing") setState("refreshing");
@@ -142,7 +151,10 @@ export function Mobile310RegistrationFlow({ language, onRestart, onReturnHome, r
         title={t.title}
         language={language}
         onBack={() => registered ? onRestart() : ready ? setCompleteOpen(true) : setPendingOpen(true)}
-        extra={<button type="button" onClick={refresh} className="cursor-pointer rounded-sm border-0 bg-transparent p-1 text-body font-normal text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-base">{t.refresh}</button>}
+        extra={<>
+          {showSources && <SmlSourceFilter language={language} value={source} onChange={setSource} />}
+          <button type="button" onClick={refresh} className="cursor-pointer rounded-sm border-0 bg-transparent p-1 text-body font-normal text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-base">{t.refresh}</button>
+        </>}
       />
       <div className="flex-1 px-4 pb-4">
         {!ready && <RegistrationNotice message={notice} />}
@@ -151,16 +163,28 @@ export function Mobile310RegistrationFlow({ language, onRestart, onReturnHome, r
         <DeviceSummary language={language} device={device} />
         <RegistrationTabs language={language} value={tab} onChange={setTab} />
         <div className="mt-4">
-          {showSources && (
-            <SmlSourceFilter language={language} value={source} onChange={setSource} className="mb-4" />
-          )}
           {tab === "module" ? <ModulePanel language={language} state={state} sml={sml} source={activeSource} mainModule={mainModule} cloudModules={registeredCloudModules ?? cloudModules} /> : <RealtimePanel language={language} state={state} sml={sml} source={activeSource} />}
         </div>
       </div>
-      {ready && registered && sml && (
+      {/* 刚补注册 SML（31031001）：只在看 SML 时有「解绑 + 完成」，看云管家时没有按钮 */}
+      {ready && registered && sml && justRegistered && activeSource === "sml" && (
         <MobileBottomBar>
           <Button className="km-mobile-button--secondary" theme="default" size="large" block onClick={() => setUnbindOpen(true)}>{t.unbind}</Button>
-          {(justRegistered || justRegisteredCloud) && <Button theme="primary" size="large" block onClick={onRestart}>{t.complete}</Button>}
+          <Button theme="primary" size="large" block onClick={onRestart}>{t.complete}</Button>
+        </MobileBottomBar>
+      )}
+      {/* 刚补注册云管家（00000001）：云管家在移动端不允许解绑，看云管家时只有「完成」；SML 不是本次注册的，看 SML 时只有次要的「解绑」 */}
+      {ready && registered && sml && !justRegistered && justRegisteredCloud && (
+        <MobileBottomBar>
+          {activeSource === "cloud"
+            ? <Button theme="primary" size="large" block onClick={onRestart}>{t.complete}</Button>
+            : <Button className="km-mobile-button--secondary" theme="default" size="large" block onClick={() => setUnbindOpen(true)}>{t.unbind}</Button>}
+        </MobileBottomBar>
+      )}
+      {/* 再次进入已注册过 SML 的设备（无论有没有云管家，包括全新注册过的 SML 设备 00000000）：只有次要的「解绑」 */}
+      {ready && registered && (sml || mainModule) && !justRegistered && !justRegisteredCloud && (
+        <MobileBottomBar>
+          <Button className="km-mobile-button--secondary" theme="default" size="large" block onClick={() => setUnbindOpen(true)}>{t.unbind}</Button>
         </MobileBottomBar>
       )}
       {ready && !registered && (
@@ -186,7 +210,8 @@ export function Mobile310RegistrationFlow({ language, onRestart, onReturnHome, r
         onConfirm={() => {
           setUnbindOpen(false);
           // 全新注册的 SML 设备只有 SML 这一套数据，解绑后没有可看的内容，回到设备注册首页。
-          if (mainModule || !hasCloud) { onRestart(); return; }
+          if (mainModule) { onSmlChange?.(null); onRestart(); return; }
+          if (!hasCloud) { onRestart(); return; }
           setSml(null); onSmlChange?.(null); setJustRegistered(false); setSource("cloud");
         }}
       />
