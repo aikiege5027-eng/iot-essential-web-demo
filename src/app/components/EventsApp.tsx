@@ -1,3 +1,4 @@
+import { WebDeviceRegistration } from "./WebDeviceRegistration";
 import React, { useState, useEffect, useRef } from "react";
 import qianFanLogo from "../../imports/QianFan_Logo.svg";
 import figmaSidebarPaths from "../../imports/IotWebTemplateUntitledEmbedFilterButton3StateCollapsed/svg-slzfzlnwha";
@@ -2218,7 +2219,7 @@ export default function Events({
   }, [currentEmail]);
   const isDeviceQueryPage = activeSidebarItem === null || activeSidebarItem === 'search';
   const isDeviceDetailPage = !isTaskProgressPage && isDeviceQueryPage && selectedQueryDevice !== null;
-  const isDevelopmentPage = !isTaskProgressPage && !isDeviceQueryPage && activeSidebarItem !== 'overview' && activeSidebarItem !== 'batch-operations' && activeSidebarItem !== 'approval-center' && activeSidebarItem !== 'task-list' && activeSidebarItem !== 'rule-configuration' && activeSidebarItem !== 'user-management' && activeSidebarItem !== 'role-management' && activeSidebarItem !== 'fault-masking';
+  const isDevelopmentPage = !isTaskProgressPage && !isDeviceQueryPage && activeSidebarItem !== 'overview' && activeSidebarItem !== 'batch-operations' && activeSidebarItem !== 'approval-center' && activeSidebarItem !== 'task-list' && activeSidebarItem !== 'rule-configuration' && activeSidebarItem !== 'user-management' && activeSidebarItem !== 'role-management' && activeSidebarItem !== 'fault-masking' && activeSidebarItem !== 'provisioning';
 
   // Sync when parent changes the active tab
   useEffect(() => {
@@ -2383,6 +2384,9 @@ export default function Events({
                 onSaveNkeRule={setNkeFloorLearningRule}
               />
             </div>
+          ) : !isTaskProgressPage && activeSidebarItem === 'provisioning' ? (
+            // 设备注册：暂时直接嵌入移动端的注册流程（手机尺寸卡片）
+            <WebDeviceRegistration onReturnHome={() => handleSidebarItemChange('search')} />
           ) : isDevelopmentPage ? (
             <div className="mx-[16px] mt-[20px] md:mx-[24px]">
               <ModuleUnderDevelopment language={language} />
@@ -2420,7 +2424,7 @@ export default function Events({
 
           {/* Tab Content —— 顶栏「刷新」通过 key 重挂载当前选项卡内容 */}
           <div key={detailRefreshKey} className="flex-1 mx-[24px] mt-[16px]">
-            {activeTab === 'liveData' && <LiveDataContent language={language} />}
+            {activeTab === 'liveData' && <LiveDataContent key={selectedQueryDevice.id} language={language} device={selectedQueryDevice} />}
             {activeTab === 'masterData' && <DeviceArchiveContent language={language} edition={currentEdition} tenant={selectedQueryDevice.tenant} />}
             {activeTab === 'events' && <DeviceEventsTab device={selectedQueryDevice} language={language} />}
             {activeTab === 'statistics' && <DeviceStatisticsTab device={selectedQueryDevice} language={language} edition={currentEdition} />}

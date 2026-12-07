@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useEmbeddedDrawerProps } from "./MobileEmbed";
 import { StickyTabBar } from "./StickyTabBar";
 import { RegistrationCameraIcon, RegistrationModuleTabIcon, RegistrationRealtimeTabIcon, RegistrationScanIcon, RegistrationSuccessIcon } from "../icons/registration-icons";
 import { DeviceSummary, Mobile310RegistrationFlow, RegistrationNotice } from "./Mobile310RegistrationFlow";
@@ -68,7 +69,7 @@ function copy(language: MobileLang) {
         next: "下一步",
         serial: "DTU 序列号",
         serialValidation: "DTU/SML序列号验证",
-        serialHint: "扫描DTU上的二维码或手动输入序列号",
+        serialHint: "扫描DTU/SML上的二维码或手动输入序列号",
         serialPlaceholder: "请输入序列号",
         serialRequired: "请输入 DTU 序列号",
         scan: "扫一扫",
@@ -96,7 +97,7 @@ function copy(language: MobileLang) {
         next: "Next",
         serial: "DTU serial number",
         serialValidation: "DTU/SML serial validation",
-        serialHint: "Scan the QR code on the DTU or enter its serial number manually",
+        serialHint: "Scan the QR code on the DTU/SML or enter its serial number manually",
         serialPlaceholder: "Enter the serial number",
         serialRequired: "Enter the DTU serial number",
         scan: "Scan",
@@ -119,6 +120,8 @@ function lifecycleLabel(lifecycle: StandardLifecycle, language: MobileLang) {
 
 export function MobileDeviceRegistration({ language, onReturnHome, resetRequest = 0 }: { language: MobileLang; onReturnHome?: () => void; /** 每次加 1：顶部菜单再次点「设备注册」，回到输入设备号的首页（数据还在加载时先弹「设备注册尚未完成」）。 */ resetRequest?: number }) {
   const t = copy(language);
+  // 嵌入 Web 卡片时，「设备注册完成」弹窗（TDesign Web Dialog）挂到卡片里
+  const embedOverlay = useEmbeddedDrawerProps();
   const [phase, setPhase] = useState<Phase>("equipment");
   const [equipment, setEquipment] = useState("");
   const [serial, setSerial] = useState("");
@@ -575,7 +578,7 @@ export function MobileDeviceRegistration({ language, onReturnHome, resetRequest 
   }
 
   if (phase === "connection310data") {
-    return <Mobile310RegistrationFlow language={language} resetRequest={resetRequest} onRestart={reset} onReturnHome={onReturnHome} registered={registered310} smlPending={registered310 && smlPending} mainModule={equipment === SML_DEVICE_EQUIPMENT_NUMBER ? { title: "SML", serial: serial.trim() } : undefined} cloudModules={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? CLOUD_MODULES_310_SML : undefined} device={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? DEVICE_INFO_310_SML : equipment === SML_DEVICE_EQUIPMENT_NUMBER || equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? createSmlDeviceInfo(equipment) : undefined} initialSml={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? getRegisteredSml(equipment) ?? null : equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? (getRegisteredSml(equipment) === undefined ? { serial: DEMO_SML_SERIAL, software: "1.0.4", registrationTime: "2026/03/02 00:00:00" } : getRegisteredSml(equipment)) : null} cloudPending={equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER} initialCloudSerial={equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? getRegisteredCloudSerial(equipment) : null} onCloudChange={(serial) => setRegisteredCloudSerial(equipment, serial)} onSmlChange={(next) => setRegisteredSml(equipment, next)} />;
+    return <Mobile310RegistrationFlow language={language} lce={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER || equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER || equipment === SML_DEVICE_EQUIPMENT_NUMBER} resetRequest={resetRequest} onRestart={reset} onReturnHome={onReturnHome} registered={registered310} smlPending={registered310 && smlPending} mainModule={equipment === SML_DEVICE_EQUIPMENT_NUMBER ? { title: "SML", serial: serial.trim() } : undefined} cloudModules={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? CLOUD_MODULES_310_SML : undefined} device={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? DEVICE_INFO_310_SML : equipment === SML_DEVICE_EQUIPMENT_NUMBER || equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? createSmlDeviceInfo(equipment) : undefined} initialSml={equipment === REGISTERED_310_SML_EQUIPMENT_NUMBER ? getRegisteredSml(equipment) ?? null : equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? (getRegisteredSml(equipment) === undefined ? { serial: DEMO_SML_SERIAL, software: "1.0.4", registrationTime: "2026/03/02 00:00:00" } : getRegisteredSml(equipment)) : null} cloudPending={equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER} initialCloudSerial={equipment === LCE_SML_REGISTERED_EQUIPMENT_NUMBER ? getRegisteredCloudSerial(equipment) : null} onCloudChange={(serial) => setRegisteredCloudSerial(equipment, serial)} onSmlChange={(next) => setRegisteredSml(equipment, next)} />;
   }
 
   if (phase === "connecting") {
@@ -744,7 +747,7 @@ export function MobileDeviceRegistration({ language, onReturnHome, resetRequest 
       />
       {photoToast && <RegistrationTopMessage theme="success" content={language === "cn" ? "照片上传成功，即将分析楼层信息。" : "Photo uploaded. Floor information will be analysed shortly."} />}
       {photoState === "generating" && <RegistrationLoadingToast label={language === "cn" ? "生成中" : "Generating"} />}
-      <Dialog visible={completeOpen} theme="info" header={language === "cn" ? "设备注册完成" : "Registration complete"} body={language === "cn" ? "模块、子模块和实时数据已加载，本设备已成功完成注册。" : "Module, submodule, and live data are loaded. This device is registered."} cancelBtn={language === "cn" ? "留在当页" : "Stay here"} confirmBtn={language === "cn" ? "完成" : "Done"} onClose={() => setCompleteOpen(false)} onConfirm={reset} />
+      <Dialog visible={completeOpen} theme="info" header={language === "cn" ? "设备注册完成" : "Registration complete"} body={language === "cn" ? "模块、子模块和实时数据已加载，本设备已成功完成注册。" : "Module, submodule, and live data are loaded. This device is registered."} cancelBtn={language === "cn" ? "留在当页" : "Stay here"} confirmBtn={language === "cn" ? "完成" : "Done"} onClose={() => setCompleteOpen(false)} onConfirm={reset} {...embedOverlay} />
       <RegistrationPendingDialog language={language} visible={incompleteOpen} onRestart={() => { setIncompleteOpen(false); reset(); }} onStay={() => setIncompleteOpen(false)} />
     </>
   );

@@ -43,7 +43,7 @@ export default function DeviceQueryContent({
   const options = filterOptions(filterCopy);
 
   const [keyword, setKeyword] = useState("");
-  const [stewardOnly, setStewardOnly] = useState(true);
+  const [stewardOnly, setStewardOnly] = useState(false);
   const [multi, setMulti] = useState(false);
   const [filters, setFilters] = useState<DeviceFilters>(EMPTY_DEVICE_FILTERS);
   const [applied, setApplied] = useState<Applied | null>(null);
@@ -69,7 +69,7 @@ export default function DeviceQueryContent({
 
   const reset = () => {
     setKeyword("");
-    setStewardOnly(true);
+    setStewardOnly(false);
     setMulti(false);
     setFilters(EMPTY_DEVICE_FILTERS);
     setApplied(null);

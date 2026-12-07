@@ -6,6 +6,7 @@ import Events from "./components/EventsApp";
 import type { ManagedUser } from "./data/userManagement";
 import type { QueryDevice } from "./data/deviceQuery";
 import IoTMobileApp from "./components/IoTMobileApp";
+import { SharedRegistrationProvider } from "./components/SharedRegistration";
 import { useIsMobile } from "./components/ui/use-mobile";
 
 type CoreTab = "liveData" | "masterData" | "events";
@@ -177,7 +178,8 @@ export default function App() {
   }
 
   return (
-    <>
+    // 设备注册流程两端共用一份实例，跨断点不重置（见 SharedRegistration）
+    <SharedRegistrationProvider activeLayout={isMobile ? "mobile" : "web"} language={language}>
       {/* Desktop layout (≥ 768px) */}
       <div className="hidden md:block">
         <Events
@@ -240,6 +242,6 @@ export default function App() {
             onSwitchAccount={(account) => setCurrentUser(account)}
           />
       </div>
-    </>
+    </SharedRegistrationProvider>
   );
 }

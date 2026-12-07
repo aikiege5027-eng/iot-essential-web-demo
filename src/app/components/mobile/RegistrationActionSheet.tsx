@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Drawer } from "tdesign-react";
+import { useEmbeddedDrawerProps } from "./MobileEmbed";
 
 /**
  * 注册流程的底部动作面板（IOT Delivery 10291:153435 ActionSheet）：
@@ -17,8 +18,9 @@ export function RegistrationActionSheet({ visible, srTitle, primaryIcon, primary
   onSecondary: () => void;
   onClose: () => void;
 }) {
+  const embedDrawer = useEmbeddedDrawerProps();
   return (
-    <Drawer className="km-registration-scan-sheet" visible={visible} placement="bottom" size="168px" header={false} footer={false} closeBtn={false} onClose={onClose}>
+    <Drawer className="km-registration-scan-sheet" visible={visible} placement="bottom" size="168px" header={false} footer={false} closeBtn={false} onClose={onClose} {...embedDrawer}>
       <div role="dialog" aria-modal="true" aria-labelledby="registration-action-sheet-title">
         <h2 id="registration-action-sheet-title" className="sr-only">{srTitle}</h2>
         <button type="button" className="km-registration-scan-sheet__action km-registration-scan-sheet__action--primary" onClick={onPrimary}>

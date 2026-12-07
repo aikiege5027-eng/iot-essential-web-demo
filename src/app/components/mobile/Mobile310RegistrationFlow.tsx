@@ -7,15 +7,20 @@ import { MobileDeviceDetailTabs } from "../device-detail/DeviceDetailTabs";
 import { DetailSection } from "../device-detail/DetailSection";
 import { MetricCard, type MetricCardMetric } from "../device-detail/MetricCard";
 import { ElevatorIcon, NodeIcon } from "../icons/device-icons";
+import { CheckRectangleIcon } from "../icons/device-detail-icons";
 import {
   RegistrationModuleTabIcon,
   RegistrationRealtimeTabIcon,
 } from "../icons/registration-icons";
 import {
   ArrowUpIcon,
+  CallIcon,
   ClockIcon,
   CurrentIcon,
   DashboardIcon,
+  ElevatorPassengerIcon,
+  UserTalkIcon,
+  WarningTriangleIcon,
   ElevatorDoorClosedIcon,
   LayersIcon,
   LevelingIcon,
@@ -51,6 +56,7 @@ const copy = {
     checkNetwork: "请检查网络和控制器连接是否正常...", timestamp: "2026-04-04 16:49:39",
     currentFloor: "当前楼层", serviceMode: "服务模式", doorStatus: "门状态", doorZone: "门区状态", speed: "运行速度", load: "实时负载", carCall: "轿厢召唤", hallCall: "厅外召唤",
     normal: "正常", doorClosed: "已关门", inZone: "在门区", pendingTitle: "设备注册尚未完成", pendingBody: "系统正在同步设备模块信息与实时数据，请留在当前页面，等待数据加载完毕后注册流程才能正常完成。", restart: "重新注册", stay: "留在当页",
+    carDoorStatus: "轿门状态", liveLoad: "实时载重", lastCarCall: "上次内呼时间", lastHallCall: "上次外呼时间",
     smlNotice: "当前设备可注册 SML 信息，请及时注册。", cloudNotice: "当前设备可注册云管家信息，请及时注册。", registerNow: "立即注册", unbind: "解绑", dataSource: "数据类型", smlTag: "SML", cloudTag: "云管家",
     doneTitle: "设备注册完成", doneBody: "所有数据已加载，本设备已成功完成注册。", home: "返回首页",
   },
@@ -64,6 +70,7 @@ const copy = {
     checkNetwork: "Check that the network and controller connection are working...", timestamp: "2026-04-04 16:49:39",
     currentFloor: "Current floor", serviceMode: "Service mode", doorStatus: "Door status", doorZone: "Door zone", speed: "Speed", load: "Live load", carCall: "Last car call", hallCall: "Last hall call",
     normal: "Normal", doorClosed: "Closed", inZone: "In zone", pendingTitle: "Registration incomplete", pendingBody: "The system is synchronising module information and live data. Stay on this page until loading finishes, otherwise registration cannot complete.", restart: "Restart", stay: "Stay here",
+    carDoorStatus: "Car Door", liveLoad: "Live Load", lastCarCall: "Last Car Call", lastHallCall: "Last Hall Call",
     smlNotice: "SML information can be registered for this device. Please register it promptly.", cloudNotice: "Cloud Butler information can be registered for this device. Please register it promptly.", registerNow: "Register now", unbind: "Unbind", dataSource: "Data type", smlTag: "SML", cloudTag: "Cloud Butler",
     doneTitle: "Registration complete", doneBody: "All data is loaded and this device has been registered.", home: "Return home",
   },
@@ -85,7 +92,7 @@ export function SmlSourceFilter({ language, value, onChange }: { language: Mobil
 }
 /** Mobile-only Connection 310 post-registration flow for the exact 31031031 fixture. */
 /** `registered`：已注册设备（31031000），直接显示已同步完成的数据，没有注册完成弹窗和底部「完成」按钮。 */
-export function Mobile310RegistrationFlow({ language, resetRequest = 0, onRestart, onReturnHome, registered = false, smlPending = false, mainModule, cloudModules, device, initialSml = null, onSmlChange, cloudPending = false, initialCloudSerial = null, onCloudChange }: { language: MobileLang; /** 顶部菜单再次点「设备注册」时加 1：还在加载就弹「设备注册尚未完成」，否则直接回首页。 */ resetRequest?: number; onRestart: () => void; onReturnHome?: () => void; registered?: boolean; smlPending?: boolean; mainModule?: { title: string; serial: string }; /** 云管家侧的完整模块列表（多个主模块 + 子模块）；不传则沿用单个 Connection 310 + 子模块。 */ cloudModules?: CloudModule[]; /** 设备卡片信息；不传则用默认演示设备。 */ device?: RegistrationDeviceInfo; /** 进入页面时这台设备已经注册过的 SML（再次进入同一设备号时带出）。 */ initialSml?: SmlRegistration | null; /** SML 注册 / 解绑后通知外层保存，供再次进入时带出。 */ onSmlChange?: (sml: SmlRegistration | null) => void; /** 设备已注册 SML、云管家尚未注册（LCE 设备 00000001）：顶部提示补注册云管家，注册后云管家数据加载进来。 */ cloudPending?: boolean; /** 云管家早已补注册过时带出（再次进入同一设备号）。 */ initialCloudSerial?: string | null; /** 补注册云管家后通知外层保存序列号。 */ onCloudChange?: (serial: string) => void }) {
+export function Mobile310RegistrationFlow({ language, lce = false, resetRequest = 0, onRestart, onReturnHome, registered = false, smlPending = false, mainModule, cloudModules, device, initialSml = null, onSmlChange, cloudPending = false, initialCloudSerial = null, onCloudChange }: { language: MobileLang; /** 非 NKE 设备（LCE 的 31031001 / 00000001、只有 SML 的全新设备 00000000）：实时数据固定 8 项。 */ lce?: boolean; /** 顶部菜单再次点「设备注册」时加 1：还在加载就弹「设备注册尚未完成」，否则直接回首页。 */ resetRequest?: number; onRestart: () => void; onReturnHome?: () => void; registered?: boolean; smlPending?: boolean; mainModule?: { title: string; serial: string }; /** 云管家侧的完整模块列表（多个主模块 + 子模块）；不传则沿用单个 Connection 310 + 子模块。 */ cloudModules?: CloudModule[]; /** 设备卡片信息；不传则用默认演示设备。 */ device?: RegistrationDeviceInfo; /** 进入页面时这台设备已经注册过的 SML（再次进入同一设备号时带出）。 */ initialSml?: SmlRegistration | null; /** SML 注册 / 解绑后通知外层保存，供再次进入时带出。 */ onSmlChange?: (sml: SmlRegistration | null) => void; /** 设备已注册 SML、云管家尚未注册（LCE 设备 00000001）：顶部提示补注册云管家，注册后云管家数据加载进来。 */ cloudPending?: boolean; /** 云管家早已补注册过时带出（再次进入同一设备号）。 */ initialCloudSerial?: string | null; /** 补注册云管家后通知外层保存序列号。 */ onCloudChange?: (serial: string) => void }) {
   const t = copy[language];
   const [state, setState] = useState<Connection310State>(registered ? "ready" : "offline");
   const [tab, setTab] = useState<Connection310Tab>("module");
@@ -163,7 +170,7 @@ export function Mobile310RegistrationFlow({ language, resetRequest = 0, onRestar
         <DeviceSummary language={language} device={device} />
         <RegistrationTabs language={language} value={tab} onChange={setTab} />
         <div className="mt-4">
-          {tab === "module" ? <ModulePanel language={language} state={state} sml={sml} source={activeSource} mainModule={mainModule} cloudModules={registeredCloudModules ?? cloudModules} /> : <RealtimePanel language={language} state={state} sml={sml} source={activeSource} />}
+          {tab === "module" ? <ModulePanel language={language} state={state} sml={sml} source={activeSource} mainModule={mainModule} cloudModules={registeredCloudModules ?? cloudModules} /> : <RealtimePanel language={language} state={state} sml={sml} source={activeSource} lce={lce} />}
         </div>
       </div>
       {/* 刚补注册 SML（31031001）：只在看 SML 时有「解绑 + 完成」，看云管家时没有按钮 */}
@@ -430,14 +437,25 @@ function RealtimeEmptyState({ failed, message }: { failed: boolean; message: str
   </div>;
 }
 
-function RealtimePanel({ language, state, sml, source }: { language: MobileLang; state: Connection310State; sml: SmlRegistration | null; source: DataSource }) {
+function RealtimePanel({ language, state, sml, source, lce = false }: { language: MobileLang; state: Connection310State; sml: SmlRegistration | null; source: DataSource; lce?: boolean }) {
   const t = copy[language];
   if (state !== "ready") {
     const failed = state === "guidance";
     const message = state === "offline" ? t.offlineRealtime : failed ? t.loadFailed : t.loadWaiting;
     return <div id="connection-310-realtime-panel" role="tabpanel" aria-labelledby="connection-310-realtime-tab"><RegistrationCard title={t.realtime} titleId="connection-310-realtime-title" className="h-[283px]"><RealtimeEmptyState failed={failed} message={message} /></RegistrationCard></div>;
   }
-  const metrics: MetricCardMetric[] = [
+  // LCE（非 NKE）设备：与 Web 设备详情的非 NKE 实时数据一致，固定 8 项（Figma IOT Delivery 5532:19503）
+  const lceMetrics: MetricCardMetric[] = [
+    { id: "current-floor", label: t.currentFloor, value: "1F [5]", icon: LayersIcon, trailing: <span role="img" aria-label={language === "cn" ? "上行" : "Moving up"} className="inline-flex"><ArrowUpIcon className="size-[22px] text-primary-text" /></span> },
+    { id: "service-mode", label: t.serviceMode, value: t.normal, icon: CheckRectangleIcon },
+    { id: "car-door", label: t.carDoorStatus, value: t.doorClosed, icon: ElevatorDoorClosedIcon },
+    { id: "door-zone", label: t.doorZone, value: t.inZone, icon: WarningTriangleIcon },
+    { id: "speed", label: t.speed, value: "2m/s", icon: DashboardIcon },
+    { id: "live-load", label: t.liveLoad, value: "00%", icon: ElevatorPassengerIcon },
+    { id: "last-car-call", label: t.lastCarCall, value: t.zeroSeconds, icon: UserTalkIcon },
+    { id: "last-hall-call", label: t.lastHallCall, value: t.zeroSeconds, icon: CallIcon },
+  ];
+  const defaultMetrics: MetricCardMetric[] = [
     { id: "current-floor", label: t.currentFloor, value: "1F [5]", icon: LayersIcon, trailing: <span role="img" aria-label={language === "cn" ? "上行" : "Moving up"} className="inline-flex"><ArrowUpIcon className="size-[22px] text-primary-text" /></span> },
     { id: "service-mode", label: t.serviceMode, value: t.normal, icon: LayersIcon },
     { id: "door-status", label: t.doorStatus, value: t.doorClosed, icon: ElevatorDoorClosedIcon },
@@ -448,6 +466,7 @@ function RealtimePanel({ language, state, sml, source }: { language: MobileLang;
     { id: "last-hall-call", label: t.hallCall, value: t.zeroSeconds, icon: ClockIcon },
     { id: "updated", label: t.updated, value: "16:49:39", icon: ClockIcon },
   ];
+  const metrics = lce ? lceMetrics : defaultMetrics;
   const tiles = <div className="grid grid-cols-3 gap-2">{metrics.map((metric) => <MetricCard key={metric.id} metric={metric} tone="brand" layout="mobile" fluid />)}</div>;
   return <div id="connection-310-realtime-panel" role="tabpanel" aria-labelledby="connection-310-realtime-tab">
     {source === "cloud" && <RegistrationCard title={t.realtime} titleId="connection-310-realtime-title" headerTag={t.timestamp} className="h-[397px]">{tiles}</RegistrationCard>}

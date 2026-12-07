@@ -11,7 +11,7 @@ import { MobileElevatorIcon, MobileServerIcon } from "./icons/mobile-icons";
 import { MobileDeviceQuery } from "./mobile/MobileDeviceQuery";
 import { MobileAccountMenu } from "./mobile/MobileAccountMenu";
 import { MobileProfilePage } from "./mobile/MobileProfilePage";
-import { MobileDeviceRegistration } from "./mobile/MobileDeviceRegistration";
+import { RegistrationSlot, useRegistrationReset } from "./SharedRegistration";
 import { MobileDeviceDetailCard } from "./mobile/MobileDeviceCard";
 import { MobilePageTitle, MobileShell, type MobileNavItem } from "./mobile/MobileShell";
 import qianFanLogo from "../../imports/QianFan_Logo.svg";
@@ -94,7 +94,7 @@ export default function IoTMobileApp({
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [selectedDevice, setSelectedDevice] = useState<QueryDevice | null>(null);
   // 已在设备注册页时再点菜单里的「设备注册」：通知注册页回到输入设备号的首页。
-  const [registrationResetRequest, setRegistrationResetRequest] = useState(0);
+  const requestRegistrationReset = useRegistrationReset();
 
   useEffect(() => {
     if (!activePageOverride || activePageOverride === activePage) return;
@@ -144,7 +144,7 @@ export default function IoTMobileApp({
   const handleNavSelect = (key: PageKey) => {
     setAccountMenuOpen(false);
     setProfileOpen(false);
-    if (key === "registration" && activePage === "registration" && !profileOpen) setRegistrationResetRequest((n) => n + 1);
+    if (key === "registration" && activePage === "registration" && !profileOpen) requestRegistrationReset();
     setActivePage(key);
     onSelectedDeviceChange?.(null);
     setSelectedDevice(null);
@@ -270,7 +270,7 @@ export default function IoTMobileApp({
           )}
         </>
       ) : (
-        <MobileDeviceRegistration language={language} resetRequest={registrationResetRequest} onReturnHome={() => handleNavSelect("search")} />
+        <RegistrationSlot layout="mobile" onReturnHome={() => handleNavSelect("search")} />
       )}
       </MobileShell>
       <MobileAccountMenu

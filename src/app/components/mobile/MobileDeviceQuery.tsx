@@ -50,7 +50,7 @@ export function MobileDeviceQuery({
   const sheetTitle = overviewCopy[language].deviceFilter;
 
   const [keyword, setKeyword] = useState("");
-  const [stewardOnly, setStewardOnly] = useState(true);
+  const [stewardOnly, setStewardOnly] = useState(false);
   const [multi, setMulti] = useState(false);
   const [filters, setFilters] = useState<DeviceFilters>(EMPTY_DEVICE_FILTERS);
   const [sheetOpen, setSheetOpen] = useState(false);

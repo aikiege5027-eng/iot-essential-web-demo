@@ -1,13 +1,18 @@
-import type { ReactNode } from "react";
-import { Button, Link, MessagePlugin } from "tdesign-react";
+import { useState, type ReactNode } from "react";
+import { Button, Dropdown, Link, MessagePlugin, Radio } from "tdesign-react";
 import { CheckRectangleIcon, UserMaintenanceIcon } from "./icons/device-detail-icons";
 import { NodeIcon } from "./icons/device-icons";
 import {
   ArrowUpIcon,
   Chart1Icon,
+  CloudUploadIcon,
+  LinkUnlinkIcon,
+  NewReleaseIcon,
   ClockIcon,
   CurrentIcon,
+  CallIcon,
   DashboardIcon,
+  ElevatorPassengerIcon,
   ElevatorDoorClosedIcon,
   ElevatorDoorIcon,
   ElevatorDoorOpenIcon,
@@ -19,17 +24,26 @@ import {
   VibrationLateralIcon,
   VibrationLongitudinalIcon,
   VibrationVerticalIcon,
+  UserTalkIcon,
   WarningTriangleIcon,
   WaterDropletsIcon,
 } from "./icons/live-data-icons";
 import { DetailSection } from "./device-detail/DetailSection";
 import { MetricCard, type MetricCardMetric, type MetricCardTone } from "./device-detail/MetricCard";
 import { StatusLabel } from "./StatusLabel";
+import { getNkeSensorLayout, getRegistrationDeviceData, isNkeDevice, type NkeSensorLayout, type QueryDevice } from "../data/deviceQuery";
+import { CONNECTION_310_REGISTRATION_DATA, type CloudModule } from "../data/deviceRegistration";
+import type { SmlRegistration } from "./mobile/Mobile310RegistrationFlow";
 
 /**
  * 设备详情 · 实时数据页签（Figma IOT Delivery 8460:8453「轿门传感器数据字段增加」）。
  *
  * 四个分区自上而下：
+ * 按控制器类型（设备筛选的「控制器类型」）区分：
+ *   · NKE 设备：下面四个分区；传感器按设备分到四种组合（轿门 A+B+机房 / 单轿门+机房 / 单轿门 / 轿门 A+B），
+ *     单轿门时实时数据的门状态、机房的厅门回路都只有一项（不带 A/B）。
+ *   · 非 NKE 设备（Figma 5532:19284）：实时数据固定 8 项、4 格一行，没有传感器数据，其余分区相同。
+ *
  *   · 实时数据   6 格一行，图标底 color/blue/70 + 品牌色图标
  *   · 传感器数据 轿门A / 轿门B（各 8 项，4 格一行）与机房（5 项一行）三组平铺，组间以虚线 + 组名分隔；
  *                图标底 color/purple/50 + 紫色图标；厅门回路异常值用错误色
@@ -51,6 +65,13 @@ const T = {
     doorAStat: "Car Door A",
     doorBStat: "Car Door B",
     doorZoneStat: "Door Zone",
+    doorStat: "Car Door",
+    liveLoad: "Live Load",
+    lastCarCall: "Last Car Call",
+    lastHallCall: "Last Hall Call",
+    secondsAgo: "0 sec ago",
+    carDoorSensor: "Car Door Sensor",
+    landingDoorCircuit: "Landing Door Circuit",
     doorASensor: "Car Door A Sensor",
     doorBSensor: "Car Door B Sensor",
     machineRoomSensor: "Machine Room Sensor",
@@ -80,8 +101,14 @@ const T = {
       actions: "Actions",
     },
     online: "Online",
+    dataSource: "Data source",
+    cloudSource: "Cloud Butler",
+    smlSource: "SML",
     registered: "Registered",
     restart: "Restart Module",
+    configUpdate: "Configuration Update",
+    logsToCloud: "Logs to Cloud",
+    deprovision: "De-provision",
     upgrade: "System Upgrade",
     more: (name: string) => `More actions for ${name}`,
     demoOnly: "Demo only. No command was sent to the device.",
@@ -97,6 +124,13 @@ const T = {
     doorAStat: "轿门A状态",
     doorBStat: "轿门B状态",
     doorZoneStat: "门区状态",
+    doorStat: "轿门状态",
+    liveLoad: "实时载重",
+    lastCarCall: "上次内呼时间",
+    lastHallCall: "上次外呼时间",
+    secondsAgo: "00秒前",
+    carDoorSensor: "轿门传感器",
+    landingDoorCircuit: "厅门回路",
     doorASensor: "轿门A传感器",
     doorBSensor: "轿门B传感器",
     machineRoomSensor: "机房传感器",
@@ -126,8 +160,14 @@ const T = {
       actions: "操作",
     },
     online: "在线",
+    dataSource: "数据来源",
+    cloudSource: "云管家",
+    smlSource: "SML",
     registered: "已注册",
     restart: "重启模块",
+    configUpdate: "配置更新",
+    logsToCloud: "日志上传云端",
+    deprovision: "解绑",
     upgrade: "系统升级",
     more: (name: string) => `${name} 更多操作`,
     demoOnly: "演示环境，未向设备下发指令",
@@ -174,33 +214,55 @@ function GroupDivider({ id, label }: { id: string; label: string }) {
 
 // ─── 各分区 ────────────────────────────────────────────────────────────────────
 
-function RealtimeDataSection({ t }: { t: Copy }) {
-  const metrics: MetricCardMetric[] = [
-    {
-      id: "current-floor",
-      label: t.currentFloor,
-      value: "1F [5]",
-      icon: LayersIcon,
-      trailing: (
-        <span role="img" aria-label={t.upward} className="inline-flex">
-          <ArrowUpIcon className="size-[22px]" />
-        </span>
-      ),
-    },
-    { id: "run-speed", label: t.runSpeed, value: "2m/s", icon: DashboardIcon },
-    { id: "service-mode", label: t.serviceMode, value: t.values.normal, icon: CheckRectangleIcon },
-    { id: "car-door-a", label: t.doorAStat, value: t.values.closed, icon: ElevatorDoorClosedIcon },
-    { id: "car-door-b", label: t.doorBStat, value: t.values.opened, icon: ElevatorDoorOpenIcon },
-    { id: "door-zone", label: t.doorZoneStat, value: t.values.inZone, icon: WarningTriangleIcon },
-  ];
+function RealtimeDataSection({ t, nke, layout, sourceSwitch }: { t: Copy; nke: boolean; layout: NkeSensorLayout; /** 同时有云管家与 SML 数据时，卡片右上角的「云管家 / SML」切换 */ sourceSwitch?: ReactNode }) {
+  const currentFloor: MetricCardMetric = {
+    id: "current-floor",
+    label: t.currentFloor,
+    value: "1F [5]",
+    icon: LayersIcon,
+    trailing: (
+      <span role="img" aria-label={t.upward} className="inline-flex">
+        <ArrowUpIcon className="size-[22px]" />
+      </span>
+    ),
+  };
+  const runSpeed: MetricCardMetric = { id: "run-speed", label: t.runSpeed, value: "2m/s", icon: DashboardIcon };
+  const serviceMode: MetricCardMetric = { id: "service-mode", label: t.serviceMode, value: t.values.normal, icon: CheckRectangleIcon };
+  const doorZone: MetricCardMetric = { id: "door-zone", label: t.doorZoneStat, value: t.values.inZone, icon: WarningTriangleIcon };
+  // 非 NKE 设备：Figma 5532:19503 固定 8 项、4 格一行
+  if (!nke) {
+    const metrics: MetricCardMetric[] = [
+      currentFloor,
+      serviceMode,
+      { id: "car-door", label: t.doorStat, value: t.values.closed, icon: ElevatorDoorClosedIcon },
+      doorZone,
+      runSpeed,
+      { id: "live-load", label: t.liveLoad, value: "00%", icon: ElevatorPassengerIcon },
+      { id: "last-car-call", label: t.lastCarCall, value: t.secondsAgo, icon: UserTalkIcon },
+      { id: "last-hall-call", label: t.lastHallCall, value: t.secondsAgo, icon: CallIcon },
+    ];
+    return (
+      <LiveSection id="live-realtime-title" title={t.realtimeData} timestamp={TIMESTAMP} extra={sourceSwitch}>
+        <MetricGrid metrics={metrics} tone="brand" columns="grid-cols-2 xl:grid-cols-4" />
+      </LiveSection>
+    );
+  }
+  // NKE：两个轿门时分 A / B 状态，单轿门只有一项「轿门状态」
+  const doors: MetricCardMetric[] = layout.doors === 2
+    ? [
+        { id: "car-door-a", label: t.doorAStat, value: t.values.closed, icon: ElevatorDoorClosedIcon },
+        { id: "car-door-b", label: t.doorBStat, value: t.values.opened, icon: ElevatorDoorOpenIcon },
+      ]
+    : [{ id: "car-door", label: t.doorStat, value: t.values.closed, icon: ElevatorDoorClosedIcon }];
+  const metrics = [currentFloor, runSpeed, serviceMode, ...doors, doorZone];
   return (
     <LiveSection id="live-realtime-title" title={t.realtimeData} timestamp={TIMESTAMP}>
-      <MetricGrid metrics={metrics} tone="brand" columns="grid-cols-2 md:grid-cols-3 xl:grid-cols-6" />
+      <MetricGrid metrics={metrics} tone="brand" columns={metrics.length === 6 ? "grid-cols-2 md:grid-cols-3 xl:grid-cols-6" : "grid-cols-2 md:grid-cols-3 xl:grid-cols-5"} />
     </LiveSection>
   );
 }
 
-function SensorDataSection({ t }: { t: Copy }) {
+function SensorDataSection({ t, layout }: { t: Copy; layout: NkeSensorLayout }) {
   const doorSensor: MetricCardMetric[] = [
     { id: "temperature", label: t.temperature, value: "23.5℃", icon: ThermometerIcon },
     { id: "humidity", label: t.humidity, value: "58.1%", icon: WaterDropletsIcon },
@@ -215,13 +277,25 @@ function SensorDataSection({ t }: { t: Copy }) {
     { id: "temperature", label: t.temperature, value: "23.5℃", icon: ThermometerIcon },
     { id: "humidity", label: t.humidity, value: "58.1%", icon: WaterDropletsIcon },
     { id: "inspection-circuit", label: t.inspectionCircuit, value: "402", icon: UserMaintenanceIcon },
-    { id: "landing-door-a-circuit", label: t.landingDoorACircuit, value: "302", icon: ElevatorDoorIcon, valueTone: "error" },
-    { id: "landing-door-b-circuit", label: t.landingDoorBCircuit, value: "302", icon: ElevatorDoorIcon, valueTone: "error" },
+    // 两个轿门时机房分别监测厅门 A / B 回路；单轿门只有一路厅门回路
+    ...(layout.doors === 2
+      ? [
+          { id: "landing-door-a-circuit", label: t.landingDoorACircuit, value: "302", icon: ElevatorDoorIcon, valueTone: "error" as const },
+          { id: "landing-door-b-circuit", label: t.landingDoorBCircuit, value: "302", icon: ElevatorDoorIcon, valueTone: "error" as const },
+        ]
+      : [{ id: "landing-door-circuit", label: t.landingDoorCircuit, value: "302", icon: ElevatorDoorIcon, valueTone: "error" as const }]),
   ];
+  const doorColumns = "grid-cols-2 xl:grid-cols-4";
   const groups = [
-    { id: "live-sensor-door-a", label: t.doorASensor, metrics: doorSensor, columns: "grid-cols-2 xl:grid-cols-4" },
-    { id: "live-sensor-door-b", label: t.doorBSensor, metrics: doorSensor, columns: "grid-cols-2 xl:grid-cols-4" },
-    { id: "live-sensor-machine-room", label: t.machineRoomSensor, metrics: machineRoom, columns: "grid-cols-2 md:grid-cols-3 xl:grid-cols-5" },
+    ...(layout.doors === 2
+      ? [
+          { id: "live-sensor-door-a", label: t.doorASensor, metrics: doorSensor, columns: doorColumns },
+          { id: "live-sensor-door-b", label: t.doorBSensor, metrics: doorSensor, columns: doorColumns },
+        ]
+      : [{ id: "live-sensor-door", label: t.carDoorSensor, metrics: doorSensor, columns: doorColumns }]),
+    ...(layout.machine
+      ? [{ id: "live-sensor-machine-room", label: t.machineRoomSensor, metrics: machineRoom, columns: machineRoom.length === 5 ? "grid-cols-2 md:grid-cols-3 xl:grid-cols-5" : "grid-cols-2 xl:grid-cols-4" }]
+      : []),
   ];
   return (
     <LiveSection id="live-sensor-title" title={t.sensorData} timestamp={TIMESTAMP}>
@@ -274,7 +348,8 @@ const SUB_MODULES: ModuleRow[] = [
  * 背景与首列内边距上，因此各列与表头始终对齐。
  */
 const COLUMNS = [
-  "minmax(176px,146fr)",
+  // 子模块名称缩进约 80px，最小宽度要放得下 LCECPU561 这类较长的名称
+  "minmax(200px,146fr)",
   "minmax(86px,86fr)",
   "minmax(270px,287fr)",
   "minmax(170px,194fr)",
@@ -285,6 +360,9 @@ const COLUMNS = [
 ].join(" ");
 /** 子模块行相对主模块行的缩进（设计稿 30px），树形连接线落在缩进区内 */
 const SUB_INDENT = 30;
+/** 设计稿 6178:20163：主模块行文字距行左 16（pl 8 + 8），表头同此对齐；子模块行图标距子行背景左缘 8；行尾内边距 12（pr-3，设计稿 pr 12）。 */
+const MODULE_ROW_START = 16;
+const SUB_ICON_OFFSET = SUB_INDENT + 8 - MODULE_ROW_START;
 
 function ModuleActions({ t, row }: { t: Copy; row: ModuleRow }) {
   const notify = (event: React.MouseEvent) => {
@@ -301,14 +379,28 @@ function ModuleActions({ t, row }: { t: Copy; row: ModuleRow }) {
           {t.upgrade}
         </Link>
       </div>
-      <Button
-        variant="text"
-        shape="square"
-        size="small"
-        aria-label={t.more(row.name)}
-        icon={<More1Icon className="size-4 text-icon-primary" />}
-        onClick={notify}
-      />
+      {/* 更多菜单（Figma IOT Delivery 6197:54720）：配置更新 / 日志上传云端 / 解绑，图标 + 文字；面板宽 200 */}
+      {/* 悬停即展开，菜单在按钮上方（避免遮住下面的行） */}
+      <Dropdown
+        trigger="hover"
+        placement="top-right"
+        popupProps={{ overlayInnerClassName: "km-module-more-menu" }}
+        options={[
+          { value: "config", content: t.configUpdate, prefixIcon: <NewReleaseIcon className="size-4" /> },
+          { value: "logs", content: t.logsToCloud, prefixIcon: <CloudUploadIcon className="size-4" /> },
+          { value: "deprovision", content: t.deprovision, prefixIcon: <LinkUnlinkIcon className="size-4" /> },
+        ]}
+        onClick={() => MessagePlugin.info(t.demoOnly, 3000)}
+      >
+        <Button
+          variant="text"
+          shape="square"
+          size="small"
+          aria-label={t.more(row.name)}
+          aria-haspopup="menu"
+          icon={<More1Icon className="size-4 text-icon-primary" />}
+        />
+      </Dropdown>
     </div>
   );
 }
@@ -317,7 +409,7 @@ function ModuleCells({ t, row, isMain }: { t: Copy; row: ModuleRow; isMain: bool
   const valueClass = `truncate pr-3 ${isMain ? "font-medium" : ""}`;
   return (
     <>
-      <div role="cell" className="flex min-w-0 items-center gap-[18px] pr-3" style={isMain ? undefined : { paddingLeft: SUB_INDENT }}>
+      <div role="cell" className="flex min-w-0 items-center gap-[18px] pr-3" style={isMain ? undefined : { paddingLeft: SUB_ICON_OFFSET }}>
         {!isMain && (
           <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-md bg-metric-tile-neutral text-secondary-text">
             <NodeIcon className="size-3.5" />
@@ -339,64 +431,110 @@ function ModuleCells({ t, row, isMain }: { t: Copy; row: ModuleRow; isMain: bool
   );
 }
 
-function ModuleInfoSection({ t }: { t: Copy }) {
+type ModuleGroup = { id: string; main: ModuleRow; subs: ModuleRow[] };
+const DEFAULT_MODULE_GROUPS: ModuleGroup[] = [{ id: "main", main: MAIN_MODULE, subs: SUB_MODULES }];
+
+/** 设备注册里的模块卡片（CloudModule：主模块后跟各自的子模块）转成表格的模块组。 */
+function toModuleGroups(modules: CloudModule[], prefix: string): ModuleGroup[] {
+  const value = (module: CloudModule, ...labels: string[]) => module.rows.find((row) => labels.includes(row.label.cn))?.value ?? "-";
+  const toRow = (module: CloudModule, index: number): ModuleRow => ({
+    id: `${prefix}-${index}`,
+    name: module.title,
+    serial: value(module, "序列号"),
+    type: value(module, "类型ID"),
+    version: value(module, "FW_VERSION", "软件版本"),
+  });
+  const groups: ModuleGroup[] = [];
+  modules.forEach((module, index) => {
+    if (module.kind === "main" || groups.length === 0) groups.push({ id: `${prefix}-group-${index}`, main: toRow(module, index), subs: [] });
+    else groups[groups.length - 1].subs.push(toRow(module, index));
+  });
+  return groups;
+}
+/** 与注册页 SML 数据一致：SML 主模块（序列号 / 软件版本取自注册）+ LCECPU561 子模块。 */
+function smlModuleGroup(sml: SmlRegistration): ModuleGroup {
+  return {
+    id: "sml",
+    main: { id: "sml-main", name: "SML", serial: sml.serial, type: "SML", version: sml.software },
+    subs: [{ id: "sml-sub", name: CONNECTION_310_REGISTRATION_DATA.submodule, serial: CONNECTION_310_REGISTRATION_DATA.submoduleSerial, type: "-", version: CONNECTION_310_REGISTRATION_DATA.submoduleSoftware }],
+  };
+}
+
+function ModuleInfoSection({ t, groups = DEFAULT_MODULE_GROUPS }: { t: Copy; groups?: ModuleGroup[] }) {
   const headers = [t.columns.name, t.columns.status, t.columns.serial, t.columns.type, t.columns.registration, t.columns.version, t.columns.actions];
   return (
     <LiveSection id="live-module-title" title={t.moduleInfo}>
       <div className="overflow-x-auto">
         {/* 列模板定义在表格上，各行用 subgrid 继承：操作列按所有行里最宽的内容收紧，表头与各行始终同宽对齐 */}
-        <div role="table" aria-labelledby="live-module-title" className="grid min-w-[1100px] gap-y-2 text-body text-primary-text" style={{ gridTemplateColumns: COLUMNS }}>
-          <div role="row" className="col-span-full grid grid-cols-subgrid pl-[var(--iot-table-edge-start)] pr-[var(--iot-table-edge-end)]">
+        <div role="table" aria-labelledby="live-module-title" className="grid min-w-[1100px] gap-y-2 text-body text-primary-text" style={{ gridTemplateColumns: COLUMNS, ["--module-row-start" as string]: `${MODULE_ROW_START}px` }}>
+          <div role="row" className="col-span-full grid grid-cols-subgrid pl-[var(--module-row-start)] pr-3">
             {headers.map((header) => (
               <div key={header} role="columnheader" className="font-medium text-placeholder">
                 {header}
               </div>
             ))}
           </div>
-
-          <div role="rowgroup" className="col-span-full grid grid-cols-subgrid gap-y-2">
-            <div role="row" className="col-span-full grid grid-cols-subgrid items-center rounded-md bg-secondarycontainer py-2 pl-[var(--iot-table-edge-start)] pr-[var(--iot-table-edge-end)]">
-              <ModuleCells t={t} row={MAIN_MODULE} isMain />
-            </div>
-
-            {SUB_MODULES.map((row, index) => {
-              const isLast = index === SUB_MODULES.length - 1;
-              return (
-                <div key={row.id} className="relative col-span-full grid grid-cols-subgrid">
-                  {/* 子模块行背景（color/grey/50）从缩进处开始 */}
-                  <span aria-hidden="true" className="absolute inset-y-0 right-0 rounded-md bg-section-header" style={{ left: SUB_INDENT }} />
-                  {/* 树形连接线（设计稿 Vector 13，#c8cad0 虚线）：从上一行底部竖下，在本行中线处横向接入；末行转角带圆角 */}
-                  <span
-                    aria-hidden="true"
-                    className={`absolute -top-2 h-[calc(50%+8px)] w-4 border-b border-l border-dashed border-component-border ${isLast ? "rounded-bl-md" : ""}`}
-                    style={{ left: SUB_INDENT - 16 }}
-                  />
-                  {!isLast && (
-                    <span aria-hidden="true" className="absolute bottom-0 top-1/2 border-l border-dashed border-component-border" style={{ left: SUB_INDENT - 16 }} />
-                  )}
-                  <div role="row" className="relative col-span-full grid grid-cols-subgrid items-center py-1 pl-[var(--iot-table-edge-start)] pr-[var(--iot-table-edge-end)]">
-                    <ModuleCells t={t} row={row} isMain={false} />
+          {/* 多个主模块（如云管家的 CPUc / KCESC 与 SML）平铺；主模块之间与主 / 子模块之间同为 8px */}
+          {groups.map((group) => (
+            <div key={group.id} role="rowgroup" className="col-span-full grid grid-cols-subgrid gap-y-2">
+              <div role="row" className="col-span-full grid grid-cols-subgrid items-center rounded-md bg-secondarycontainer py-2 pl-[var(--module-row-start)] pr-3">
+                <ModuleCells t={t} row={group.main} isMain />
+              </div>
+              {group.subs.map((row, index) => {
+                const isLast = index === group.subs.length - 1;
+                return (
+                  <div key={row.id} className="relative col-span-full grid grid-cols-subgrid">
+                    {/* 子模块行背景（color/grey/50）从缩进处开始 */}
+                    <span aria-hidden="true" className="absolute inset-y-0 right-0 rounded-md bg-section-header" style={{ left: SUB_INDENT }} />
+                    {/* 树形连接线（设计稿 Vector 13，#c8cad0 虚线）：从上一行底部竖下，在本行中线处横向接入；末行转角带圆角 */}
+                    <span
+                      aria-hidden="true"
+                      className={`absolute -top-2 h-[calc(50%+8px)] w-4 border-b border-l border-dashed border-component-border ${isLast ? "rounded-bl-md" : ""}`}
+                      style={{ left: SUB_INDENT - 16 }}
+                    />
+                    {!isLast && (
+                      <span aria-hidden="true" className="absolute bottom-0 top-1/2 border-l border-dashed border-component-border" style={{ left: SUB_INDENT - 16 }} />
+                    )}
+                    <div role="row" className="relative col-span-full grid grid-cols-subgrid items-center py-1 pl-[var(--module-row-start)] pr-3">
+                      <ModuleCells t={t} row={row} isMain={false} />
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </div>
     </LiveSection>
   );
 }
-
 // ─── 导出 ──────────────────────────────────────────────────────────────────────
 
-export function LiveDataContent({ language }: { language: Language }) {
+/** `device` 不传时按 NKE、传感器全装展示（与改造前一致）。 */
+export function LiveDataContent({ language, device }: { language: Language; device?: Pick<QueryDevice, "id" | "controller"> }) {
   const t = T[language];
+  const nke = device ? isNkeDevice(device) : true;
+  const layout: NkeSensorLayout = device ? getNkeSensorLayout(device) : { doors: 2, machine: true };
+  // 设备注册里的设备（31031001 / 00000001 / 00000000）：模块信息与注册页一致（云管家模块 + SML 模块平铺）；
+  // 两套数据都有时，实时数据可切换云管家 / SML（默认云管家）
+  const registration = device ? getRegistrationDeviceData(device.id) : null;
+  const [source, setSource] = useState<"cloud" | "sml">("cloud");
+  const groups = registration
+    ? [...(registration.cloud ? toModuleGroups(registration.cloud, "cloud") : []), ...(registration.sml ? [smlModuleGroup(registration.sml)] : [])]
+    : undefined;
+  const sourceSwitch = registration?.cloud && registration.sml ? (
+    <Radio.Group variant="default-filled" size="small" value={source} onChange={(value) => setSource(value as "cloud" | "sml")} aria-label={t.dataSource}>
+      <Radio.Button value="cloud">{t.cloudSource}</Radio.Button>
+      <Radio.Button value="sml">{t.smlSource}</Radio.Button>
+    </Radio.Group>
+  ) : undefined;
   return (
     <div className="flex w-full flex-col gap-4">
-      <RealtimeDataSection t={t} />
-      <SensorDataSection t={t} />
+      {/* 云管家与 SML 的实时数据字段相同（与注册页一致）；切换时按来源重新渲染 */}
+      <RealtimeDataSection key={source} t={t} nke={nke} layout={layout} sourceSwitch={sourceSwitch} />
+      {nke && <SensorDataSection t={t} layout={layout} />}
       <OperationDataSection t={t} />
-      <ModuleInfoSection t={t} />
+      <ModuleInfoSection t={t} groups={groups} />
     </div>
   );
 }

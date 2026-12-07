@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useMobileEmbed } from "./MobileEmbed";
 
 /**
  * 移动端页签吸顶容器。
@@ -13,22 +14,25 @@ const NAV_HEIGHT = 56;
 export function StickyTabBar({ children }: { children: ReactNode }) {
   const sentinel = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
+  // 嵌入 Web 卡片时没有顶部导航：以卡片内的滚动容器为参照，吸附在其顶部（top 0）。
+  const { embedded, scrollRoot } = useMobileEmbed();
+  const root = embedded ? scrollRoot : null;
+  const offset = embedded ? 0 : NAV_HEIGHT;
 
   useEffect(() => {
     const element = sentinel.current;
     if (!element) return;
     const observer = new IntersectionObserver(
-      ([entry]) => setStuck(!entry.isIntersecting && entry.boundingClientRect.top < NAV_HEIGHT),
-      { rootMargin: `-${NAV_HEIGHT}px 0px 0px 0px`, threshold: [0, 1] },
+      ([entry]) => setStuck(!entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0) + offset),
+      { root, rootMargin: `-${offset}px 0px 0px 0px`, threshold: [0, 1] },
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
-
+  }, [root, offset]);
   return (
     <>
       <div ref={sentinel} aria-hidden="true" className="h-4" />
-      <div className="km-sticky-tabs" data-stuck={stuck}>{children}</div>
+      <div className="km-sticky-tabs" data-stuck={stuck} style={embedded ? { top: 0 } : undefined}>{children}</div>
     </>
   );
 }

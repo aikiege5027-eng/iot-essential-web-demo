@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Drawer } from "tdesign-react";
+import { useEmbeddedDrawerProps } from "./MobileEmbed";
 
 /** 选项行：24px 文字 + 16px 间距，滚轮每格 40px（IOT Delivery 12360:76329「Picker 选择器」）。 */
 const ITEM_STEP = 40;
@@ -20,6 +21,7 @@ export function RegistrationPickerSheet({ visible, title, options, value, cancel
   onCancel: () => void;
   onConfirm: (value: string) => void;
 }) {
+  const embedDrawer = useEmbeddedDrawerProps();
   return (
     <Drawer
       className="km-registration-scan-sheet km-registration-picker-sheet"
@@ -30,6 +32,7 @@ export function RegistrationPickerSheet({ visible, title, options, value, cancel
       footer={false}
       closeBtn={false}
       destroyOnClose
+      {...embedDrawer}
       onClose={onCancel}
     >
       {visible && <PickerBody title={title} options={options} value={value} cancelLabel={cancelLabel} confirmLabel={confirmLabel} onCancel={onCancel} onConfirm={onConfirm} />}

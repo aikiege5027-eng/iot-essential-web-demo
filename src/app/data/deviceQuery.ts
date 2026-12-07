@@ -7,6 +7,9 @@ import {
   type OverviewDevice,
   type OverviewProject,
 } from "./deviceOverview";
+import { getRegisteredCloudSerial, getRegisteredSml } from "./smlRegistrationStore";
+import { CLOUD_MODULES_310_SML, CONNECTION_310_REGISTRATION_DATA, DEMO_SML_SERIAL, LCE_SML_REGISTERED_EQUIPMENT_NUMBER, createCloudModules, type CloudModule } from "./deviceRegistration";
+import type { SmlRegistration } from "../components/mobile/Mobile310RegistrationFlow";
 
 /**
  * 设备查询的演示数据：直接复用设备总览的设备清单（同一平台两处数字一致），
@@ -143,7 +146,154 @@ function toQueryDevice(device: OverviewDevice, project?: OverviewProject): Query
   };
 }
 
-const cache = new Map<AppEdition, { devices: QueryDevice[]; byId: Map<string, QueryDevice> }>();
+/**
+ * 设备详情 · 实时数据按控制器类型区分：NKE 设备有传感器数据，非 NKE 设备没有传感器、实时数据为固定 8 项。
+ * NKE 设备并不都装齐轿门 A / B 和机房传感器：按设备编号稳定地分到四种组合之一（约 2/5 全装，其余三种各约 1/5）。
+ */
+export type NkeSensorLayout = { doors: 1 | 2; machine: boolean };
+export const isNkeDevice = (device: Pick<QueryDevice, "controller">) => device.controller === "NKE";
+const NKE_SENSOR_LAYOUTS: NkeSensorLayout[] = [
+  { doors: 2, machine: true },
+  { doors: 2, machine: true },
+  { doors: 1, machine: true },
+  { doors: 1, machine: false },
+  { doors: 2, machine: false },
+];
+export const getNkeSensorLayout = (device: Pick<QueryDevice, "id">): NkeSensorLayout => NKE_SENSOR_LAYOUTS[pick(device.id, 19, NKE_SENSOR_LAYOUTS.length)];
+/**
+ * 设备注册与设备查询打通：设备注册里的 31031001（LCE 控制器，已有云管家，可补注册 SML）作为一台固定设备加入查询数据，
+ * 名称 / 项目 / 地址与注册页的设备卡片一致（DEVICE_INFO_310_SML）。设备详情的实时数据、模块信息与注册页的设备数据页一致，
+ * 注册过 SML 时再带出 SML 数据（见 LiveDataContent）。
+ */
+export const REGISTERED_SML_QUERY_DEVICE_ID = "31031001";
+function createRegisteredSmlDevice(workgroupId: string): QueryDevice {
+  const project: OverviewProject = { id: "registered-31031001", name: "成都金浣花实业有限公司", code: "310020250001", address: "成都市浣花北路1号, 610000, 成都市", workgroupId };
+  return {
+    id: REGISTERED_SML_QUERY_DEVICE_ID,
+    name: "B座L1",
+    stewardCode: "YGJ31031001",
+    projectId: project.id,
+    kind: "elevator",
+    controller: "LCE",
+    claimed: true,
+    scheduled: true,
+    steward: true,
+    status: "online",
+    offlineDays: 0,
+    isnDispatch: true,
+    ownership: "company",
+    contractValid: true,
+    contractType: "LIS",
+    contractExpiring: false,
+    agreement: true,
+    project,
+    equipment: "elevator",
+    contractPlan: "KONE Care",
+    accountState: "active",
+    service247: true,
+    source: "IESS",
+    sim: { carrier: "mobile", level: "strong", dbm: -58 },
+    modules: [
+      { name: "CPUc", kind: "main", online: true, serial: "316AZ251900522", type: "KCECPUc", state: "registered", version: "7.10.1.1" },
+      { name: "KCESC", kind: "main", online: true, serial: "316AZ251900522", type: "Site controller", state: "registered", version: "7.10.1.1" },
+    ],
+  };
+}
+/**
+ * 设备注册里全新注册的 SML 设备 00000000：注册完成（数据同步完成即记入 smlRegistrationStore）后才出现在设备查询里，解绑后消失。
+ * 只有 SML、没有云管家（「只搜索云管家设备」勾选时搜不到），按非 NKE 设备展示；卡片信息与注册页一致（L3 / 标力大厦）。
+ */
+export const NEW_SML_QUERY_DEVICE_ID = "00000000";
+function createNewSmlDevice(workgroupId: string, serial: string): QueryDevice {
+  const project: OverviewProject = { id: "registered-00000000", name: "标力大厦", code: "310020250002", address: "福州市鼓楼区湖东路99号", workgroupId };
+  return {
+    id: NEW_SML_QUERY_DEVICE_ID,
+    name: "L3",
+    stewardCode: null,
+    projectId: project.id,
+    kind: "elevator",
+    controller: "LCE",
+    claimed: true,
+    scheduled: true,
+    steward: false,
+    status: "unregistered",
+    offlineDays: 0,
+    isnDispatch: null,
+    ownership: null,
+    contractValid: true,
+    contractType: "LIS",
+    contractExpiring: false,
+    agreement: false,
+    project,
+    equipment: "elevator",
+    contractPlan: "KONE Care",
+    accountState: "active",
+    service247: false,
+    source: "IESS",
+    sim: { carrier: "mobile", level: "strong", dbm: -60 },
+    modules: [{ name: "SML", kind: "main", online: true, serial, type: "SML", state: "registered", version: "1.2.11" }],
+  };
+}
+/**
+ * 设备注册里的 00000001（LCE 设备）：出厂已注册 SML，之后可以补注册云管家，所以设备查询里一直能找到。
+ * 补注册云管家后变成云管家设备（在线、带云管家编号），模块多出云管家的 CPUc / KCESC；SML 被解绑后只剩云管家。
+ */
+export const LCE_SML_QUERY_DEVICE_ID = LCE_SML_REGISTERED_EQUIPMENT_NUMBER;
+/** 00000001 的 SML：未操作过时是出厂注册的默认 SML（与注册页一致），解绑后为 null。 */
+export function getLceDeviceSml(): SmlRegistration | null {
+  const stored = getRegisteredSml(LCE_SML_QUERY_DEVICE_ID);
+  return stored === undefined ? { serial: DEMO_SML_SERIAL, software: "1.0.4", registrationTime: "2026/03/02 00:00:00" } : stored;
+}
+function createLceSmlDevice(workgroupId: string, sml: SmlRegistration | null, cloudSerial: string | null): QueryDevice {
+  const base = createNewSmlDevice(workgroupId, sml?.serial ?? "");
+  const cloud = cloudSerial !== null;
+  const project = { ...base.project!, id: "registered-00000001", code: "310020250003" };
+  return {
+    ...base,
+    id: LCE_SML_QUERY_DEVICE_ID,
+    project,
+    projectId: project.id,
+    steward: cloud,
+    status: cloud ? "online" : "unregistered",
+    stewardCode: cloud ? "YGJ00000001" : null,
+    isnDispatch: cloud ? true : null,
+    ownership: cloud ? "company" : null,
+    agreement: cloud,
+    modules: [
+      ...(cloud ? createCloudModules(cloudSerial).filter((module) => module.kind === "main").map((module) => ({ name: module.title, kind: "main" as const, online: true, serial: module.rows[0].value, type: module.rows.find((row) => row.label.cn === "类型ID")?.value ?? "-", state: "registered" as const, version: "7.10.1.1" })) : []),
+      ...(sml ? [{ name: "SML", kind: "main" as const, online: true, serial: sml.serial, type: "SML", state: "registered" as const, version: sml.software }] : []),
+    ],
+  };
+}
+/**
+ * 设备注册里的设备在设备详情 · 实时数据要展示的两套数据（与注册页的设备数据页一致）：
+ * 云管家模块列表（没有为 null）和 SML（没有为 null）。不是这几台设备时返回 null。
+ */
+export function getRegistrationDeviceData(id: string): { cloud: CloudModule[] | null; sml: SmlRegistration | null } | null {
+  if (id === REGISTERED_SML_QUERY_DEVICE_ID) return { cloud: CLOUD_MODULES_310_SML, sml: getRegisteredSml(id) ?? null };
+  if (id === LCE_SML_QUERY_DEVICE_ID) {
+    const cloudSerial = getRegisteredCloudSerial(id);
+    return { cloud: cloudSerial ? createCloudModules(cloudSerial) : null, sml: getLceDeviceSml() };
+  }
+  if (id === NEW_SML_QUERY_DEVICE_ID) {
+    const sml = getRegisteredSml(id);
+    // 软件版本与注册页一致（全新 SML 设备的主模块卡片沿用 310 演示值 1.2.11）
+    return sml ? { cloud: null, sml: { ...sml, software: CONNECTION_310_REGISTRATION_DATA.software } } : null;
+  }
+  return null;
+}
+/** 按注册状态动态加入的设备（不进缓存：注册 / 解绑后立刻生效）。 */
+function dynamicDevices(edition: AppEdition): QueryDevice[] {
+  const { workgroupId, tenant } = getQueryDataset(edition).anchor;
+  const devices: QueryDevice[] = [];
+  const newSml = getRegisteredSml(NEW_SML_QUERY_DEVICE_ID);
+  if (newSml) devices.push({ ...createNewSmlDevice(workgroupId, newSml.serial), tenant });
+  const lceSml = getLceDeviceSml();
+  const lceCloud = getRegisteredCloudSerial(LCE_SML_QUERY_DEVICE_ID);
+  if (lceSml || lceCloud) devices.push({ ...createLceSmlDevice(workgroupId, lceSml, lceCloud), tenant });
+  return devices;
+}
+const cache = new Map<AppEdition, { devices: QueryDevice[]; byId: Map<string, QueryDevice>; anchor: { workgroupId: string; tenant?: string } }>();
 
 function getQueryDataset(edition: AppEdition) {
   let entry = cache.get(edition);
@@ -155,13 +305,17 @@ function getQueryDataset(edition: AppEdition) {
       const project = projects.get(device.projectId);
       return { ...toQueryDevice(device, project), tenant: project ? tenantByWorkgroup.get(project.workgroupId) : undefined };
     });
-    entry = { devices, byId: new Map(devices.map((device) => [device.id, device])) };
+    // 设备注册里的已注册设备 31031001 也能在设备查询里找到（工作组借用第一个项目的，便于数据范围筛选）
+    const anchor = dataset.projects[0];
+    const registered = createRegisteredSmlDevice(anchor?.workgroupId ?? "");
+    devices.unshift({ ...registered, tenant: anchor ? tenantByWorkgroup.get(anchor.workgroupId) : undefined });
+    entry = { devices, byId: new Map(devices.map((device) => [device.id, device])), anchor: { workgroupId: anchor?.workgroupId ?? "", tenant: anchor ? tenantByWorkgroup.get(anchor.workgroupId) : undefined } };
     cache.set(edition, entry);
   }
   return entry;
 }
 
-export const getQueryDevice = (edition: AppEdition, id: string) => getQueryDataset(edition).byId.get(id);
+export const getQueryDevice = (edition: AppEdition, id: string) => getQueryDataset(edition).byId.get(id) ?? dynamicDevices(edition).find((device) => device.id === id);
 
 /**
  * 通力匹配设备编号、设备名称、项目编号、项目名称、项目地址；仟帆把项目编号换成云管家编号（模糊匹配）。
@@ -174,7 +328,7 @@ export function searchDevices(
   const keywords = (multi ? keyword.split(/[,，\s]+/) : [keyword])
     .map((item) => item.trim().toLowerCase())
     .filter(Boolean);
-  return getQueryDataset(edition).devices.filter((device) => {
+  return [...dynamicDevices(edition), ...getQueryDataset(edition).devices].filter((device) => {
     if (stewardOnly && !device.steward) return false;
     if (!matchesDeviceFilters(device, filters)) return false;
     if (keywords.length === 0) return true;

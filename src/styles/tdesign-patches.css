@@ -1816,3 +1816,26 @@ html.km-overlay-scroll::-webkit-scrollbar {
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
 }
+
+/**
+ * Web「设备注册」把移动端流程嵌在手机卡片里（WebDeviceRegistration）。tdesign-mobile Dialog 只能渲染到 body，
+ * 这里按 <html> 上的 --km-embed-* 变量把注册弹窗居中到卡片、蒙层裁成卡片大小（圆角同卡片 12px）。
+ */
+html.km-embed-active .t-portal-wrapper:has(.km-mobile-registration-dialog) > .t-overlay {
+  top: var(--km-embed-y);
+  left: var(--km-embed-x);
+  width: var(--km-embed-w);
+  height: var(--km-embed-h);
+  right: auto;
+  bottom: auto;
+  border-radius: 12px;
+}
+html.km-embed-active .t-popup--center:has(> .km-mobile-registration-dialog) {
+  top: calc(var(--km-embed-y) + var(--km-embed-h) / 2);
+  left: calc(var(--km-embed-x) + var(--km-embed-w) / 2);
+}
+
+/* 设备详情 · 模块信息行尾「更多」菜单（IOT Delivery 6197:54720）：面板宽 200，其余沿用全局 Dropdown 规格 */
+.t-popup__content.km-module-more-menu .t-dropdown__menu {
+  min-width: 200px;
+}
