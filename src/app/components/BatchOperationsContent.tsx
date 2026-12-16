@@ -9,6 +9,7 @@ import {
 } from "./templates/iot-list-page";
 import { EmbeddedSearchIcon } from "./icons/iot-list-page-icons";
 import BatchConfigUpdateDialog from "./BatchConfigUpdateDialog";
+import BatchRestartDialog from "./BatchRestartDialog";
 import ExecutionModeField, { IMMEDIATE_EXECUTION, type ExecutionMode } from "./ExecutionModeField";
 import { isValidExecutionTime } from "./ExecutionTimePicker";
 import batchSvgPaths from "../../imports/IotWebTemplateUntitledEmbedFilterButton3StateCollapsed-1/svg-k7keowhjm7";
@@ -19,6 +20,8 @@ import toastSvgPaths from "../../imports/ToastMessage/svg-5yubahwo3j";
 type Language = "en" | "cn";
 type Operation = "restart" | "upgrade" | "config";
 type BatchModule = "iess" | "aws";
+/** 提交审批的批量操作；kind 缺省为系统升级。 */
+export type BatchApprovalSubmission = { kind?: "upgrade" | "restart"; scheduledAt: string; packages: Record<string, string>; upgradeDetails: UpgradeDetail[]; submissionRemark?: string };
 
 type Device = {
   id: string;
@@ -135,6 +138,9 @@ const copy = {
     removeUpgrade: "移除升级",
     selectDeviceFirst: "请先勾选至少一台设备后再执行批量系统升级。",
     selectDeviceFirstConfig: "请先勾选至少一台设备后再执行批量配置更新。",
+    selectDeviceFirstRestart: "请先勾选至少一台设备后再执行批量重启模块。",
+    restartReady: "批量重启任务已创建",
+    restartSubmitted: "批量重启任务已进入审批，您可以在审批中心查看进度。",
     config: "配置更新",
     online: "在线",
     offline: "离线",
@@ -208,6 +214,9 @@ const copy = {
     removeUpgrade: "Remove upgrade",
     selectDeviceFirst: "Select at least one device before starting a batch system upgrade.",
     selectDeviceFirstConfig: "Select at least one device before starting a batch configuration update.",
+    selectDeviceFirstRestart: "Select at least one device before restarting modules in batch.",
+    restartReady: "Batch restart task created",
+    restartSubmitted: "The batch restart request was submitted for approval. Track progress in the Approval Center.",
     config: "Configuration Update",
     online: "Online",
     offline: "Offline",
@@ -400,7 +409,7 @@ function BulkSystemUpgradeDialog({ language, selectedDevices, onClose, onComplet
   );
 }
 
-export default function BatchOperationsContent({ language, onSubmitForApproval }: { language: Language; onSubmitForApproval?: (submission: { scheduledAt: string; packages: Record<string, string>; upgradeDetails: UpgradeDetail[]; submissionRemark?: string }) => void }) {
+export default function BatchOperationsContent({ language, onSubmitForApproval }: { language: Language; onSubmitForApproval?: (submission: BatchApprovalSubmission) => void }) {
   const t = copy[language];
   const [platformFilter, setPlatformFilter] = useState<BatchModule>("iess");
   const [query, setQuery] = useState("");
@@ -408,6 +417,7 @@ export default function BatchOperationsContent({ language, onSubmitForApproval }
   const [selected, setSelected] = useState<string[]>([]);
   const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
+  const [isRestartOpen, setIsRestartOpen] = useState(false);
   const [upgradeError, setUpgradeError] = useState("");
   const [statusFilter, setStatusFilter] = useState<Device["status"] | "all">("all");
   const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -533,7 +543,9 @@ export default function BatchOperationsContent({ language, onSubmitForApproval }
       setIsConfigOpen(true);
       return;
     }
-    setLastOperation(operation);
+    if (selected.length === 0) { setUpgradeError(t.selectDeviceFirstRestart); return; }
+    setUpgradeError("");
+    setIsRestartOpen(true);
   };
   const reset = () => {
     if (queryTimerRef.current !== null) window.clearTimeout(queryTimerRef.current);
@@ -590,10 +602,23 @@ export default function BatchOperationsContent({ language, onSubmitForApproval }
   const hasExceededResultLimit = visibleDevices.length > 5000;
   // 仅在弹窗打开时计算所选设备；用 Set 避免对 2 万台设备做 includes 的 O(n²) 查找。
   const selectedDevices = useMemo(() => {
-    if (!isUpgradeOpen && !isConfigOpen) return [];
+    if (!isUpgradeOpen && !isConfigOpen && !isRestartOpen) return [];
     const selectedIds = new Set(selected);
     return devices.filter((device) => selectedIds.has(device.id));
-  }, [isUpgradeOpen, isConfigOpen, selected]);
+  }, [isUpgradeOpen, isConfigOpen, isRestartOpen, selected]);
+  // 审批详情「重启数量」表：按设备类型 + 硬件类型汇总所选设备
+  const restartDetails = useMemo<UpgradeDetail[]>(() => {
+    const groups = new Map<string, UpgradeDetail & { count: number }>();
+    for (const device of selectedDevices) {
+      const key = `${device.type}::${device.km}`;
+      const group = groups.get(key) ?? { deviceType: device.type, hardwareType: device.km, packageName: "设备重启", quantity: "", count: 0 };
+      group.count += 1;
+      groups.set(key, group);
+    }
+    return Array.from(groups.values())
+      .sort((left, right) => left.deviceType.localeCompare(right.deviceType) || left.hardwareType.localeCompare(right.hardwareType))
+      .map(({ count, ...detail }) => ({ ...detail, quantity: String(count).padStart(3, "0") }));
+  }, [selectedDevices]);
   const configKmNumbers = useMemo(() => Array.from(new Set(selectedDevices.map((device) => device.km))).sort(), [selectedDevices]);
   const configDeviceCountByKm = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -861,7 +886,7 @@ export default function BatchOperationsContent({ language, onSubmitForApproval }
             </div>}
             {hasQueried && manualSelectionAtLimit && <p className="px-1 text-foot12 text-secondary-text">{language === "cn" ? "当前手动勾选最多支持500台" : "Manual selection supports up to 500 devices."}</p>}
             {upgradeError && <div role="alert" className="rounded-sm bg-error-light px-3 py-2 text-body text-error">{upgradeError}</div>}
-            {lastOperation && <div className="rounded-sm bg-brand-light px-3 py-2 text-body text-brand">{lastOperation === "upgrade" ? t.upgradeReady : operationLabel[lastOperation]} · {t.selected} {selected.length} {t.deviceUnit}</div>}
+            {lastOperation && <div className="rounded-sm bg-brand-light px-3 py-2 text-body text-brand">{lastOperation === "upgrade" ? t.upgradeReady : lastOperation === "restart" ? t.restartReady : operationLabel[lastOperation]} · {t.selected} {selected.length} {t.deviceUnit}</div>}
           </div>
         ) : undefined}
         columns={columns}
@@ -889,8 +914,9 @@ export default function BatchOperationsContent({ language, onSubmitForApproval }
       />
 
       {isUpgradeOpen && <BulkSystemUpgradeDialog language={language} selectedDevices={selectedDevices} onClose={() => setIsUpgradeOpen(false)} onComplete={(submission) => { setIsUpgradeOpen(false); setLastOperation("upgrade"); setIsSuccessToastVisible(true); onSubmitForApproval?.(submission); }} />}
+      {isRestartOpen && <BatchRestartDialog language={language} deviceCount={selectedDevices.length} restartDetails={restartDetails} onClose={() => setIsRestartOpen(false)} onComplete={({ scheduledAt, restartDetails: details }) => { setIsRestartOpen(false); setLastOperation("restart"); setIsSuccessToastVisible(true); onSubmitForApproval?.({ kind: "restart", scheduledAt, packages: { reboot: "设备重启" }, upgradeDetails: details }); }} />}
       {isConfigOpen && <BatchConfigUpdateDialog language={language} open kmNumbers={configKmNumbers} deviceCountByKm={configDeviceCountByKm} onClose={() => setIsConfigOpen(false)} onComplete={() => { setIsConfigOpen(false); setLastOperation("config"); }} />}
-      {isSuccessToastVisible && <div role="status" className="fixed left-1/2 top-[68px] z-[120] flex -translate-x-1/2 items-center gap-6 rounded-md border border-stroke bg-container px-4 py-[13px] text-body text-primary-text shadow-modal"><div className="flex items-center gap-2"><span className="relative size-5 shrink-0 text-success" aria-hidden="true"><svg className="absolute inset-[6.25%] size-[87.5%]" fill="none" preserveAspectRatio="none" viewBox="0 0 17.5 17.5"><path d={toastSvgPaths.p2cd67100} fill="currentColor" /></svg></span><span className="whitespace-nowrap">{t.upgradeSubmitted}</span></div><button type="button" onClick={() => setIsSuccessToastVisible(false)} aria-label={t.cancel} className="relative flex size-4 shrink-0 items-center justify-center rounded-xs text-secondary-text hover:bg-container-hover"><span className="absolute inset-[25.03%]"><svg className="size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 7.99031 7.99033"><path d={toastSvgPaths.p1e5ad00} fill="currentColor" /></svg></span></button></div>}
+      {isSuccessToastVisible && <div role="status" className="fixed left-1/2 top-[68px] z-[120] flex -translate-x-1/2 items-center gap-6 rounded-md border border-stroke bg-container px-4 py-[13px] text-body text-primary-text shadow-modal"><div className="flex items-center gap-2"><span className="relative size-5 shrink-0 text-success" aria-hidden="true"><svg className="absolute inset-[6.25%] size-[87.5%]" fill="none" preserveAspectRatio="none" viewBox="0 0 17.5 17.5"><path d={toastSvgPaths.p2cd67100} fill="currentColor" /></svg></span><span className="whitespace-nowrap">{lastOperation === "restart" ? t.restartSubmitted : t.upgradeSubmitted}</span></div><button type="button" onClick={() => setIsSuccessToastVisible(false)} aria-label={t.cancel} className="relative flex size-4 shrink-0 items-center justify-center rounded-xs text-secondary-text hover:bg-container-hover"><span className="absolute inset-[25.03%]"><svg className="size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 7.99031 7.99033"><path d={toastSvgPaths.p1e5ad00} fill="currentColor" /></svg></span></button></div>}
     </>
   );
 }

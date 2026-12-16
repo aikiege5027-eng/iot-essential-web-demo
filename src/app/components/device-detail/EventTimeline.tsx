@@ -48,15 +48,13 @@ const ROW_DOT: Record<Exclude<TimelineRowType, "motion">, string> = {
   maintenance: "var(--timeline-maintenance)",
 };
 
-const EVENT_BLOCK_BG: Record<DeviceEventType, string> = {
-  fault: "var(--timeline-fault)",
-  alarm: "var(--timeline-alarm)",
-  mode: "var(--timeline-mode)",
-  customer: "var(--timeline-customer)",
-  service: "var(--timeline-service)",
-  repair: "var(--timeline-repair)",
-  maintenance: "var(--timeline-maintenance)",
-};
+/** 业务事件色块的 Default / Hit 填充色（CSS 变量 --block-bg / --block-hit-bg，见 tdesign-patches.css .event-block） */
+const EVENT_BLOCK_BG: Record<DeviceEventType, CSSProperties> = Object.fromEntries(
+  (["fault", "alarm", "mode", "customer", "service", "repair", "maintenance"] as const).map((type) => [
+    type,
+    { "--block-bg": `var(--timeline-${type})`, "--block-hit-bg": `var(--timeline-${type}-hit)` } as CSSProperties,
+  ]),
+) as Record<DeviceEventType, CSSProperties>;
 
 function eventBlockText(event: DeviceEvent, t: (typeof detailCopy)["cn"]) {
   if (event.type === "alarm") return t.types.alarm.replace("消息", "");
@@ -313,7 +311,7 @@ export function EventTimeline({
         BLOCK_WIDTH,
         label,
         `${t.types[event.type]} ${event.code ?? ""} ${event.description ?? ""} ${formatDateTime(event.time)}`.replace(/\s+/g, " "),
-        { backgroundColor: EVENT_BLOCK_BG[event.type] },
+        EVENT_BLOCK_BG[event.type],
         "px-1 font-medium text-white-text",
         true,
       );
@@ -321,9 +319,11 @@ export function EventTimeline({
   };
 
   return (
-    <figure className="m-0 flex overflow-hidden rounded-md border border-stroke" aria-label={t.timelineCaption}>
+    // 边框分到两列上（Figma 9375:185623）：左列只到最后一行为止、底边封口；右列含底部滚动条、底部两角圆角，
+    // 左下角滚动条高度的那一块留空，不再被外框围成一块空白
+    <figure className="m-0 flex items-start" aria-label={t.timelineCaption}>
       {/* 左侧：事件类型筛选 + 行头 */}
-      <div className="shrink-0 border-r border-stroke" style={{ width: HEADER_WIDTH }}>
+      <div className="shrink-0 overflow-hidden rounded-tl-md border-y border-l border-stroke" style={{ width: HEADER_WIDTH }}>
         <div className="flex h-[76px] flex-col gap-2 px-4 pt-3">
           <Popup trigger="click" placement="bottom-left" showArrow={false} overlayInnerClassName="timeline-row-filter-popup" content={<RowFilter t={t} hiddenRows={hiddenRows} onChange={onHiddenRowsChange} />}>
             <button
@@ -395,7 +395,7 @@ export function EventTimeline({
       </div>
 
       {/* 右侧：工具栏 + 时间轴 + 色块 */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-r-md rounded-bl-md border border-stroke">
         <div className="flex h-[52px] items-center justify-between gap-3 px-2 pb-[18px] pt-3">
           <p className="m-0 whitespace-nowrap text-body font-medium text-primary-text tabular-nums">
             {formatDateTime(range.start)} ～ {formatDateTime(range.end)}
@@ -460,13 +460,14 @@ export function EventTimeline({
               {ticks.map((time) => (
                 <span key={time} aria-hidden="true" className="pointer-events-none absolute inset-y-0 border-l border-dashed border-stroke" style={{ left: x(time) }} />
               ))}
-              {rows.map((row) => (
-                <div key={row} className="relative border-b border-dashed border-stroke" style={{ height: ROW_HEIGHT }}>
+              {/* 最后一行不画底部虚线：由滚动条轨道的上描边收口（瞄准线在同一容器里排在最后，不能用 :last-child） */}
+              {rows.map((row, index) => (
+                <div key={row} className={cn("relative border-dashed border-stroke", index < rows.length - 1 && "border-b")} style={{ height: ROW_HEIGHT }}>
                   {rowContent(row)}
                 </div>
               ))}
               {selection && selection.time >= range.start && selection.time <= range.end && (
-                <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 border-l border-dashed border-error" style={{ left: x(selection.time) }} />
+                <span aria-hidden="true" className="timeline-anchor-line pointer-events-none absolute inset-y-0 z-[3]" style={{ left: x(selection.time) }} />
               )}
             </div>
           </div>

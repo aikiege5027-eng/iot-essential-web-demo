@@ -481,6 +481,17 @@
   color: var(--text-color-primary);
 }
 
+/*
+ * 设备事件「时间线 / 列表」视图切换（Figma 9375:185615）：组高 24、内边距 2，按钮高 20，图标 16 + 12/20 文字上下居中。
+ * TDesign 的 label 是 inline 元素，里面放 inline-flex（图标 + 文字）时会被行框撑到 24 高、内容上移 2px，
+ * 这里把 label 改成整高的 flex 居中。
+ */
+.t-radio-group.km-view-toggle .t-radio-button__label {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
 /**
  * Dialog 出入场动画：从屏幕中心出现
  * ----------------------------------------------------------------------------
@@ -772,20 +783,29 @@
 
 /**
  * 设备事件 · 时间线色块三态（Figma 7217:8993：Default / Hover / Hit）
- * Hover 加浅阴影；Hit（选中）加深 8% 并加阴影。静止块两侧的细竖线表示开关门。
+ * 填充色由 --block-bg / --block-hit-bg 提供（业务事件在组件里内联设置，静止 / 运行 / 呼梯见下方类）。
+ * Hover：原色 + 0 2px 2.5px 阴影；Hit（选中，含进入时间戳时居中的那块）：Hit 色 + 0 4px 5px 阴影，
+ * 并抬到同层最上面，阴影不被相邻色块、下一行盖住。静止块阴影为 0 2px 5px。
  */
 .event-block {
   cursor: pointer;
-  transition: box-shadow 0.15s ease, filter 0.15s ease;
+  background-color: var(--block-bg);
+  transition: box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .event-block:hover {
-  box-shadow: var(--elevation-popover);
+  box-shadow: 0 2px 2.5px rgba(0, 0, 0, 0.1);
 }
 
 .event-block.is-hit {
-  filter: brightness(0.92) saturate(1.15);
-  box-shadow: var(--elevation-popover);
+  z-index: 2;
+  background-color: var(--block-hit-bg, var(--block-bg));
+  box-shadow: 0 4px 5px rgba(0, 0, 0, 0.1);
+}
+
+.event-block--static:hover,
+.event-block--static.is-hit {
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
 }
 
 .event-block:focus-visible {
@@ -795,7 +815,8 @@
 
 /* 静止块（Figma GanttBar「静止2」）：浅灰底，左右各两条 1px #c8cad0 细竖线表示开关门（左 0 / 7px，右 2 / 7px） */
 .event-block--static {
-  background-color: var(--timeline-static);
+  --block-bg: var(--timeline-static);
+  --block-hit-bg: var(--timeline-static-hit);
   background-image:
     linear-gradient(var(--component-border), var(--component-border)),
     linear-gradient(var(--component-border), var(--component-border)),
@@ -811,12 +832,22 @@
 }
 
 .event-block--running {
-  background-color: var(--timeline-running);
+  --block-bg: var(--timeline-running);
+  --block-hit-bg: var(--timeline-running-hit);
 }
 
 .event-block--call {
-  background-color: var(--timeline-call);
+  --block-bg: var(--timeline-call);
+  --block-hit-bg: var(--timeline-call-hit);
   color: var(--timeline-call-text);
+}
+
+/* 时间戳瞄准线：1px 宽，3px 实 / 3px 空的竖向点划线（Figma 9375:185722） */
+.timeline-anchor-line {
+  width: 1px;
+  background-image: linear-gradient(to bottom, var(--timeline-anchor-line) 3px, transparent 3px);
+  background-size: 1px 6px;
+  background-repeat: repeat-y;
 }
 
 /* 时间线横向滚动条（Figma 9375:185727）：#fafbfc 底、上描边，#c8cad0 8px 高圆角滑块 */

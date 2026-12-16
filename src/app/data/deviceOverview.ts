@@ -316,6 +316,19 @@ export function countTenantsWithProjects(org: OrgNode[], projects: OverviewProje
   return org.filter(hasProject).length;
 }
 
+/**
+ * 工作组 id → 完整组织链路（公司 → 区域 → 分公司 → 办事处 → PG → 工作组 的 label），找不到返回空数组。
+ * 设备详情页顶部「所属项目」下方展示。
+ */
+const workgroupPathCache = new Map<AppEdition, Map<string, string[]>>();
+export function getWorkgroupPath(edition: AppEdition, workgroupId: string): string[] {
+  let lookup = workgroupPathCache.get(edition);
+  if (!lookup) {
+    lookup = new Map(collectLeaves(getOverviewDataset(edition).org).map((leaf) => [leaf.id, leaf.path]));
+    workgroupPathCache.set(edition, lookup);
+  }
+  return lookup.get(workgroupId) ?? [];
+}
 /** 工作组 id → 所属租户名称（组织树第一级节点的 label）。 */
 export function buildTenantLookup(org: OrgNode[]) {
   const lookup = new Map<string, string>();
@@ -372,6 +385,8 @@ export function computeOverviewStats(projects: OverviewProject[], devices: Overv
       elevators: devices.filter((device) => device.kind === "elevator").length,
       escalators: devices.filter((device) => device.kind === "escalator").length,
       stewards: devices.filter((device) => device.steward).length,
+      stewardElevators: devices.filter((device) => device.steward && device.kind === "elevator").length,
+      stewardEscalators: devices.filter((device) => device.steward && device.kind === "escalator").length,
     },
     inWarranty: inWarranty.length,
     registrationRate: ratio(withAgreement.registered, withAgreement.total),

@@ -28,7 +28,7 @@ import { deviceKindLabel, formatCount, formatPercent, InfoTip, LabelledControl, 
 /**
  * 设备总览主视图（Figma IOT Delivery 7105:16867「设备总览增加项目搜索」）。
  *
- * 自上而下：数据范围 → 5 张数量卡 → 设备统计与趋势 + 维保合同 → 项目列表。
+ * 自上而下：数据范围 → 数量卡（通力 3 张分组卡 / 仟帆 5 张）→ 设备统计与趋势 + 维保合同 → 项目列表。
  * 所有数字都由当前数据范围内的设备实时统计。
  */
 
@@ -49,6 +49,45 @@ function KpiCards({ items, className }: { items: { label: string; value: number 
         </li>
       ))}
     </ul>
+  );
+}
+/**
+ * 通力：三张分组数量卡——项目总数 / 维保设备数 / 云管家设备数。
+ * 后两张卡依次为总数、直梯、扶梯三栏（等宽均匀分布），总数后有竖线；总数与分项同字号，分项靠标签区分。
+ */
+type KpiItem = { label: string; value: number };
+type KpiGroup = KpiItem & { items?: KpiItem[] };
+function KpiGroupCards({ groups }: { groups: KpiGroup[] }) {
+  return (
+    <ul className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,2fr)]">
+      {groups.map((group) => (
+        <li key={group.label} className={cn(CARD, "flex min-h-[89px] items-center py-3 pl-[18px]", group.items ? "pr-[18px] xl:pr-[79px]" : "pr-[18px]")}>
+          {group.items ? (
+            // 总数、直梯、扶梯三项文字起点均匀分布；扶梯列只占内容宽度。
+            // xl（≥1280）：竖线距直梯文字 48px（总数列 pr-12），扶梯文字末端距卡片右缘 80px（右内边距 79 + 描边 1）。
+            // 窄屏放不下这两段间距，改为 12px / 19px，保持均匀分布；总数列至少为自身内容宽度，不截断。
+            <div className="grid w-full grid-cols-[minmax(max-content,1fr)_minmax(0,1fr)_max-content] items-center">
+              <div className="flex min-w-max items-center justify-between gap-3 pr-3 xl:pr-12">
+                <KpiField label={group.label} value={group.value} className="flex-none" />
+                <span aria-hidden="true" className="h-8 w-px shrink-0 bg-stroke" />
+              </div>
+              {group.items.map((item) => <KpiField key={item.label} label={item.label} value={item.value} className={item === group.items![0] ? "pr-3" : "flex-none"} />)}
+            </div>
+          ) : (
+            <KpiField label={group.label} value={group.value} />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+/** 数值在上，标签在下。 */
+function KpiField({ label, value, className }: KpiItem & { className?: string }) {
+  return (
+    <div className={cn("flex min-w-0 flex-1 flex-col gap-1", className)}>
+      <span className="text-h5 font-medium text-primary-text tabular-nums">{formatCount(value)}</span>
+      <span className="truncate text-foot12 text-secondary-text">{label}</span>
+    </div>
   );
 }
 // ---------------------------------------------------------------------------
@@ -692,21 +731,30 @@ export function OverviewView({
   const trend = useMemo(() => buildTrend(stats.registrationRate, stats.onlineRate), [stats.registrationRate, stats.onlineRate]);
 
   // 仟帆：5 张统计卡等宽一行，行间距、卡片间距与通力版一致
-  const kpiCards = (
+  const kpiCards = isQianfan ? (
     <KpiCards
-      items={isQianfan ? [
+      items={[
         // 租户数量 = 当前数据范围内有项目的租户数
         { label: t.kpiQianfan.tenants, value: tenantCount },
         { label: t.kpiQianfan.projects, value: stats.kpi.projects },
         { label: t.kpiQianfan.devices, value: stats.kpi.devices },
         { label: t.kpi.stewards, value: stats.kpi.stewards },
         { label: t.onlineRate, value: formatPercent(stats.onlineRate) },
-      ] : [
+      ]}
+    />
+  ) : (
+    // 通力：维保设备数 = 当前数据范围内全部设备，直梯 + 扶梯 = 总数
+    <KpiGroupCards
+      groups={[
         { label: t.kpi.projects, value: stats.kpi.projects },
-        { label: t.kpi.devices, value: stats.kpi.devices },
-        { label: t.kpi.elevators, value: stats.kpi.elevators },
-        { label: t.kpi.escalators, value: stats.kpi.escalators },
-        { label: t.kpi.stewards, value: stats.kpi.stewards },
+        { label: t.kpi.maintained, value: stats.kpi.devices, items: [
+          { label: t.kpi.elevatorDevices, value: stats.kpi.elevators },
+          { label: t.kpi.escalatorDevices, value: stats.kpi.escalators },
+        ] },
+        { label: t.kpi.stewards, value: stats.kpi.stewards, items: [
+          { label: t.kpi.elevatorDevices, value: stats.kpi.stewardElevators },
+          { label: t.kpi.escalatorDevices, value: stats.kpi.stewardEscalators },
+        ] },
       ]}
     />
   );

@@ -1,11 +1,15 @@
 import type { AppEdition } from "../../data/accounts";
 import type { QueryDevice } from "../../data/deviceQuery";
+import { getWorkgroupPath } from "../../data/deviceOverview";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Tooltip } from "tdesign-react";
 import { EscalatorIcon, WalkwayIcon } from "../icons/device-detail-icons";
 import { ElevatorIcon, NodeIcon } from "../icons/device-icons";
 import { StatusLabel } from "../StatusLabel";
 // 这里不用 cn()：tailwind-merge 会把自定义字号类 text-foot12 / text-body 当成颜色类，与 text-brand 等冲突后丢掉
 import cn from "clsx";
 import { deviceQueryCopy, type Language } from "./copy";
+import { InfoCircleIcon } from "../icons/info-circle";
 import { LifecycleTag, RegistrationSourceTag, ServiceTag, SimStatusTag, StewardStatusTag } from "./DeviceTags";
 
 /**
@@ -17,13 +21,20 @@ import { LifecycleTag, RegistrationSourceTag, ServiceTag, SimStatusTag, StewardS
  *     保养合同显示合同产品名，如「有效 (KONE Care Plus)」
  */
 
-function Field({ label, value }: { label: string; value: string }) {
+/** marquee：详情页字段放不下时悬停慢速滚动展示全文（MarqueeText）；列表卡片保持省略号截断。 */
+function Field({ label, value, marquee = false }: { label: string; value: string; marquee?: boolean }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <dt className="text-foot12 text-secondary-text">{label}</dt>
-      <dd className="truncate text-body font-medium text-primary-text" title={value}>
-        {value}
-      </dd>
+      {marquee ? (
+        <dd className="m-0 min-w-0">
+          <MarqueeText text={value} className="text-body font-medium text-primary-text" />
+        </dd>
+      ) : (
+        <dd className="truncate text-body font-medium text-primary-text" title={value}>
+          {value}
+        </dd>
+      )}
     </div>
   );
 }
@@ -67,6 +78,127 @@ function ModuleList({ device, language }: { device: QueryDevice; language: Langu
   );
 }
 
+/**
+ * 「负责工作组」悬停浮层：浅色 Tooltip 展示完整组织链路（公司 / 区域 / 分公司 / 办事处 / PG / 工作组）。
+ * 触发元素（字段标签旁的 ⓘ）可键盘聚焦，读屏朗读完整链路。
+ */
+function WorkgroupTooltip({ path, language, className, children }: { path: string[]; language: Language; className: string; children: ReactNode }) {
+  const t = deviceQueryCopy[language];
+  const [visible, setVisible] = useState(false);
+  const summary = path.map((value, index) => `${t.orgLevels[index] ?? ""}：${value}`).join("，");
+  return (
+    <Tooltip
+      content={
+        <div className="flex max-w-[340px] flex-col gap-2 px-2 py-2">
+          <p className="m-0 text-body font-medium text-primary-text">{t.orgTitle}</p>
+          <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-foot12">
+            {path.map((value, index) => (
+              <div key={index} className="contents">
+                <dt className="text-secondary-text">{t.orgLevels[index]}</dt>
+                <dd className="m-0 break-words text-primary-text">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      }
+      // 字段在信息行最右列：浮层右缘对齐 ⓘ 向左展开，避免超出视口
+      placement="bottom-right"
+      showArrow
+      theme="light"
+      trigger="hover"
+      delay={[100, 100]}
+      visible={visible}
+      onVisibleChange={setVisible}
+    >
+      <span
+        role="img"
+        tabIndex={0}
+        aria-label={`${t.orgTitle}：${summary}`}
+        onFocus={() => setVisible(true)}
+        onBlur={() => setVisible(false)}
+        className={cn("cursor-default outline-none focus-visible:ring-2 focus-visible:ring-brand-focus", className)}
+      >
+        {children}
+      </span>
+    </Tooltip>
+  );
+}
+
+/**
+ * 单行文本，放不下时末尾显示省略号；鼠标悬停或键盘聚焦时，文字慢速向左滚动展示全文
+ * （约 30px/s：开头停 1s → 滚到末尾 → 停 1.5s → 滚回开头，循环），移开即停止并恢复省略号。
+ * 只在悬停时滚动，避免页面上常驻动画干扰阅读；系统开启「减少动态效果」时不滚动，仍可悬停看 title 全文。
+ */
+const MARQUEE_SPEED = 30;
+function MarqueeText({ text, className }: { text: string; className?: string }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+  const animationRef = useRef<Animation | null>(null);
+  const [overflow, setOverflow] = useState(0);
+  const [running, setRunning] = useState(false);
+  useEffect(() => {
+    const box = boxRef.current;
+    const inner = textRef.current;
+    if (!box || !inner) return;
+    // 容器 overflow-hidden 时 scrollWidth 即文字全宽（内层 span 为 inline，自身 scrollWidth 为 0）
+    const update = () => setOverflow(Math.max(0, Math.ceil(box.scrollWidth - box.clientWidth)));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [text]);
+  const stop = () => {
+    animationRef.current?.cancel();
+    animationRef.current = null;
+    setRunning(false);
+  };
+  const start = () => {
+    const inner = textRef.current;
+    if (!inner || overflow <= 0 || animationRef.current) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const move = (overflow / MARQUEE_SPEED) * 1000;
+    const holdStart = 1000;
+    const holdEnd = 1500;
+    const total = holdStart + move + holdEnd + move;
+    animationRef.current = inner.animate(
+      [
+        { transform: "translateX(0)", offset: 0 },
+        { transform: "translateX(0)", offset: holdStart / total },
+        { transform: `translateX(-${overflow}px)`, offset: (holdStart + move) / total },
+        { transform: `translateX(-${overflow}px)`, offset: (holdStart + move + holdEnd) / total },
+        { transform: "translateX(0)", offset: 1 },
+      ],
+      { duration: total, iterations: Infinity, easing: "linear" },
+    );
+    setRunning(true);
+  };
+  useEffect(() => stop, []);
+  // 文字或宽度变化时停止当前滚动，下次悬停按新距离重新计算
+  useEffect(() => { stop(); }, [text, overflow]);
+  const truncated = overflow > 0;
+  return (
+    <div
+      ref={boxRef}
+      title={text}
+      tabIndex={truncated ? 0 : undefined}
+      onMouseEnter={start}
+      onMouseLeave={stop}
+      onFocus={start}
+      onBlur={stop}
+      className={cn(
+        "overflow-hidden whitespace-nowrap rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-brand-focus",
+        // 滚动中去掉省略号，否则 Chrome 会在原位置继续画「…」挡住文字
+        running ? "text-clip" : "text-ellipsis",
+        className,
+      )}
+    >
+      <span ref={textRef} className={running ? "inline-block will-change-transform" : undefined}>
+        {text}
+      </span>
+    </div>
+  );
+}
+
 const EQUIPMENT_ICON = { elevator: ElevatorIcon, escalator: EscalatorIcon, walkway: WalkwayIcon };
 
 export function DeviceInfoCard({
@@ -91,13 +223,34 @@ export function DeviceInfoCard({
   // 仟帆：列表卡片与详情页顶部卡片内容一致（字段：所属项目 / 项目地址 / 所属租户；标签：云管家状态 / 物联卡 / 已禁用·已删除）
   const isQianfanList = edition === "qianfan";
   const EquipmentIcon = EQUIPMENT_ICON[device.equipment];
+  // 详情页：设备所属的完整组织链路（公司-区域-分公司-办事处-PG-工作组），在「负责工作组」字段的 ⓘ 里悬停查看
+  const orgPath = isDetail && device.project ? getWorkgroupPath(edition ?? "iot", device.project.workgroupId) : [];
+  const showWorkgroup = orgPath.length > 0;
+  // 工作组节点 label 形如「KCCJ0021 孙一鸣/周文斌/吴志刚」：编号 + 成员姓名一起显示，固定宽度内横向滚动看全文
+  const workgroupLabel = orgPath[orgPath.length - 1] ?? "";
+  // 详情页信息行的「负责工作组」字段，标签旁 ⓘ 悬停看完整组织链路
+  const workgroupField = (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <dt className="flex items-center gap-1 text-foot12 text-secondary-text">
+        {t.orgTitle}
+        <WorkgroupTooltip path={orgPath} language={language} className="inline-flex size-4 shrink-0 rounded-full text-icon-inactive">
+          <InfoCircleIcon className="size-4" />
+        </WorkgroupTooltip>
+      </dt>
+      <dd className="m-0">
+        {/* 随列宽自适应，最宽 240（约 1920 屏宽时的列宽），屏幕变窄时随列收缩 */}
+        <MarqueeText text={workgroupLabel} className="w-full max-w-60 text-body font-medium text-primary-text tabular-nums" />
+      </dd>
+    </div>
+  );
   const title = (
     <>
       <EquipmentIcon className="size-7 shrink-0 text-icon-primary" />
       {/* 项目面板（详情页）标题 18/26，列表卡片 16/24 */}
       <span className={cn("truncate font-medium text-primary-text", isDetail ? "text-h6" : "text-h7")}>{device.name}</span>
       <span className="shrink-0 rounded-md border border-stroke bg-container px-1.5 py-0.5 text-body font-medium text-primary-text tabular-nums">
-        #{device.id}
+        {/* 详情页编号前不带「#」；列表卡片保持 #编号 */}
+        {isDetail ? device.id : `#${device.id}`}
       </span>
     </>
   );
@@ -142,24 +295,37 @@ export function DeviceInfoCard({
       </header>
 
       <dl className="m-0 flex items-center gap-6">
-        <Field label={t.fields.project} value={device.project?.name ?? "-"} />
+        <Field marquee={isDetail} label={t.fields.project} value={device.project?.name ?? "-"} />
         <span aria-hidden="true" className="h-5 w-px shrink-0 bg-stroke" />
-        <Field label={t.fields.address} value={device.project?.address ?? "-"} />
+        <Field marquee={isDetail} label={t.fields.address} value={device.project?.address ?? "-"} />
         <span aria-hidden="true" className="h-5 w-px shrink-0 bg-stroke" />
         {isQianfanList ? (
           <>
-            <Field label={t.fields.tenant} value={device.tenant ?? "-"} />
-            {/* 第四列留空：保持四列等分的版式，不放分割线 */}
-            <div aria-hidden="true" className="min-w-0 flex-1" />
+            <Field marquee={isDetail} label={t.fields.tenant} value={device.tenant ?? "-"} />
+            {showWorkgroup ? (
+              <>
+                <span aria-hidden="true" className="h-5 w-px shrink-0 bg-stroke" />
+                {workgroupField}
+              </>
+            ) : (
+              // 第四列留空：保持四列等分的版式，不放分割线
+              <div aria-hidden="true" className="min-w-0 flex-1" />
+            )}
           </>
         ) : (
           <>
-            <Field
+            <Field marquee={isDetail}
               label={t.fields.contract}
               value={device.contractValid ? (isDetail && device.contractPlan ? `${t.valid} (${device.contractPlan})` : t.valid) : t.invalid}
             />
             <span aria-hidden="true" className="h-5 w-px shrink-0 bg-stroke" />
-            <Field label={t.fields.agreement} value={device.agreement ? t.valid : t.invalid} />
+            <Field marquee={isDetail} label={t.fields.agreement} value={device.agreement ? t.valid : t.invalid} />
+            {showWorkgroup && (
+              <>
+                <span aria-hidden="true" className="h-5 w-px shrink-0 bg-stroke" />
+                {workgroupField}
+              </>
+            )}
           </>
         )}
       </dl>

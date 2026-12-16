@@ -145,10 +145,10 @@ export function DeviceEventsTab({ device, language }: { device: QueryDevice; lan
     return { start: now - RANGE_MS[range ?? "24h"], end: now + 1000 };
   }, [customRange, now, range]);
 
-  const scopeEvents = useMemo(() => getDeviceEvents(device.id, scope.start, scope.end), [device.id, scope]);
+  const scopeEvents = useMemo(() => getDeviceEvents(device.id, scope.start, scope.end, now), [device.id, scope, now]);
   const windowRange = { start: windowStart, end: windowStart + TIME.HOUR };
   const windowEvents = useMemo(
-    () => (anchor ? getDeviceEvents(device.id, windowStart, windowStart + TIME.HOUR).sort((a, b) => a.time - b.time) : []),
+    () => (anchor ? getDeviceEvents(device.id, windowStart, windowStart + TIME.HOUR, now).sort((a, b) => a.time - b.time) : []),
     [anchor, device.id, windowStart],
   );
 
@@ -363,13 +363,15 @@ export function DeviceEventsTab({ device, language }: { device: QueryDevice; lan
                       {t.timestampNotice[2]}
                     </span>
                   </p>
-                  <Button variant="text" theme="primary" size="medium" style={{ paddingInline: 0 }} onClick={exitTimestamp}>
+                  {/* Figma 9375:185613：提示条高 38（py-8 + 22 行高），「退出时间戳」是一行文字链接，按钮高度收到 22，不撑高提示条 */}
+                  <Button variant="text" theme="primary" size="medium" style={{ paddingInline: 0, height: 22 }} onClick={exitTimestamp}>
                     {t.exitTimestamp}
                   </Button>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <Radio.Group
-              theme="button"
+                    className="km-view-toggle"
+                    theme="button"
                     variant="default-filled"
                     size="small"
                     value={view}

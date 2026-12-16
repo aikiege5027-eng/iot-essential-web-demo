@@ -203,6 +203,19 @@
   --timeline-service: #c4a5ff;
   --timeline-repair: #cca43d;
   --timeline-maintenance: #7296f9;
+  /* Hit（选中）态填充色，取 Figma 7217:8993 Hit 列的实测值 */
+  --timeline-static-hit: #eaecf1;
+  --timeline-running-hit: #d0dcfd;
+  --timeline-call-hit: #b2f5d2;
+  --timeline-fault-hit: #ff5f28;
+  --timeline-alarm-hit: #ffa023;
+  --timeline-mode-hit: #00c2d1;
+  --timeline-customer-hit: #f6bd2f;
+  --timeline-service-hit: #ab82f8;
+  --timeline-repair-hit: #b19243;
+  --timeline-maintenance-hit: #4373f7;
+  /* 时间戳瞄准线（Figma 9375:185722 Vector 16）：1px、3px 段 / 3px 间隔的点划线 */
+  --timeline-anchor-line: #ffc9b5;
 
   /* 设备详情 · 实时数据（Figma IOT Delivery 8460:8453）。变量值取 Figma 变量：
    * 分区标题栏底色 color/grey/50；数据格右侧 36px 图标底：实时数据 color/blue/70、

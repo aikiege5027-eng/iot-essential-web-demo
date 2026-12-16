@@ -120,12 +120,12 @@ export default function App() {
     const now = new Date();
     return `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
   };
-  const submitUpgradeForApproval = ({ initiator, scheduledAt, packages, upgradeDetails, submissionRemark }: { initiator: AppAccount; scheduledAt: string; packages: Record<string, string>; upgradeDetails?: UpgradeDetail[]; submissionRemark?: string }) => {
+  const submitUpgradeForApproval = ({ initiator, kind = "upgrade", scheduledAt, packages, upgradeDetails, submissionRemark }: { initiator: AppAccount; kind?: "upgrade" | "restart"; scheduledAt: string; packages: Record<string, string>; upgradeDetails?: UpgradeDetail[]; submissionRemark?: string }) => {
     // 仟帆版本目前只有一位管理员，审批人就是该管理员；IoT Essential 仍由系统管理员审批。
     const approver = ACCOUNTS.find((account) => account.email === (getAccountEdition(initiator) === "qianfan" ? QIANFAN_ADMIN_EMAIL : "mingyuan.zhang@kone.com"))!;
     const totalDevices = Object.keys(packages).length;
     const deviceCount = upgradeDetails?.reduce((total, detail) => total + Number(detail.quantity), 0) ?? totalDevices;
-    const approval: UpgradeApproval = { id: `upgrade-${Date.now()}`, content: `批量系统升级：${totalDevices} 个硬件类型`, initiatorEmail: initiator.email, initiatorName: initiator.name, initiatedAt: formatNow(), scheduledAt, currentNode: "系统管理员审批", approverEmail: approver.email, approverName: approver.name, approverRole: "系统管理员", status: "pending", packages, upgradeDetails, submissionRemark };
+    const approval: UpgradeApproval = { id: `${kind}-${Date.now()}`, content: kind === "restart" ? `批量设备重启 ${deviceCount}台` : `批量系统升级：${totalDevices} 个硬件类型`, initiatorEmail: initiator.email, initiatorName: initiator.name, initiatedAt: formatNow(), scheduledAt, currentNode: "系统管理员审批", approverEmail: approver.email, approverName: approver.name, approverRole: "系统管理员", status: "pending", packages, upgradeDetails, submissionRemark };
     const task = getApprovalTaskContext(approval);
     setApprovals((current) => [approval, ...current]);
     setNotifications((current) => [{ id: `notification-${Date.now()}`, recipientEmail: approver.email, message: `当前您有一条${task.displayName}待审批`, title: "审批请求", detail: `${initiator.email}发起${deviceCount} 台设备${task.operation}。`, timeLabel: formatNotificationTime(), actionLabel: "查看审批", actionTarget: "approval", remark: submissionRemark?.trim() || undefined, kind: "approval", unread: true }, ...current]);

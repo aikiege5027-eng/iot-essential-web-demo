@@ -200,6 +200,44 @@ function createRegisteredSmlDevice(workgroupId: string): QueryDevice {
   };
 }
 /**
+ * 设备事件演示设备 38294129：事件列表第一条（最新）前后几十秒内密集分布了全部 7 类业务事件，
+ * 点它进入时间戳后，时间线视图第一屏就能看到各类色块（数据见 deviceEvents.ts 的 RICH_EVENTS_DEVICE_ID）。
+ */
+export const RICH_EVENTS_QUERY_DEVICE_ID = "38294129";
+function createRichEventsDevice(workgroupId: string): QueryDevice {
+  const project: OverviewProject = { id: "demo-38294129", name: "通力电梯有限公司", code: "310020250088", address: "古城中路88号", workgroupId };
+  return {
+    id: RICH_EVENTS_QUERY_DEVICE_ID,
+    name: "1号梯",
+    stewardCode: "YGJ38294129",
+    projectId: project.id,
+    kind: "elevator",
+    controller: "LCE",
+    claimed: true,
+    scheduled: true,
+    steward: true,
+    status: "online",
+    offlineDays: 0,
+    isnDispatch: true,
+    ownership: "company",
+    contractValid: true,
+    contractType: "LIS",
+    contractExpiring: false,
+    agreement: true,
+    project,
+    equipment: "elevator",
+    contractPlan: "KONE Care Premium",
+    accountState: "active",
+    service247: true,
+    source: "IESS",
+    sim: { carrier: "mobile", level: "strong", dbm: -61 },
+    modules: [
+      { name: "CPUc", kind: "main", online: true, serial: "316AZ251938294", type: "KCECPUc", state: "registered", version: "7.10.1.1" },
+      { name: "KCESC", kind: "main", online: true, serial: "316AZ251938295", type: "Site controller", state: "registered", version: "7.10.1.1" },
+    ],
+  };
+}
+/**
  * 设备注册里全新注册的 SML 设备 00000000：注册完成（数据同步完成即记入 smlRegistrationStore）后才出现在设备查询里，解绑后消失。
  * 只有 SML、没有云管家（「只搜索云管家设备」勾选时搜不到），按非 NKE 设备展示；卡片信息与注册页一致（L3 / 标力大厦）。
  */
@@ -309,6 +347,7 @@ function getQueryDataset(edition: AppEdition) {
     const anchor = dataset.projects[0];
     const registered = createRegisteredSmlDevice(anchor?.workgroupId ?? "");
     devices.unshift({ ...registered, tenant: anchor ? tenantByWorkgroup.get(anchor.workgroupId) : undefined });
+    devices.unshift({ ...createRichEventsDevice(anchor?.workgroupId ?? ""), tenant: anchor ? tenantByWorkgroup.get(anchor.workgroupId) : undefined });
     entry = { devices, byId: new Map(devices.map((device) => [device.id, device])), anchor: { workgroupId: anchor?.workgroupId ?? "", tenant: anchor ? tenantByWorkgroup.get(anchor.workgroupId) : undefined } };
     cache.set(edition, entry);
   }

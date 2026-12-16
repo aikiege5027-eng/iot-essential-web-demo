@@ -18,7 +18,7 @@ import {
   NavSimCardIcon,
 } from "./icons/nav-icons";
 import { ACCOUNTS, getAccountEdition, type AppAccount } from "../data/accounts";
-import type { AppNotification, UpgradeApproval } from "../data/approvalWorkflow";
+import type { AppNotification, UpgradeApproval, UpgradeDetail } from "../data/approvalWorkflow";
 import {
   DEFAULT_BATCH_DISPATCH_RULE,
   DEFAULT_NKE_FLOOR_LEARNING_RULE,
@@ -36,6 +36,7 @@ import { FloatingScrollbar, ScrollAreaPrimitive } from "./ui/scroll-area";
 import DeviceOverviewContent, { type DeviceOverviewView } from "./DeviceOverviewContent";
 import DeviceQueryContent from "./DeviceQueryContent";
 import { DeviceInfoCard } from "./device-query/DeviceInfoCard";
+import { SHOW_DEMO_CHROME } from "../dev/demoChrome";
 import type { QueryDevice } from "../data/deviceQuery";
 import { DeviceDetailTabs } from "./device-detail/DeviceDetailTabs";
 import { DeviceEventsTab } from "./device-detail/DeviceEventsTab";
@@ -2101,7 +2102,7 @@ export default function Events({
   approvals?: UpgradeApproval[];
   taskBadgeCount?: number;
   notifications?: AppNotification[];
-  onSubmitUpgradeApproval?: (data: { initiator: AppAccount; scheduledAt: string; packages: Record<string, string> }) => void;
+  onSubmitUpgradeApproval?: (data: { initiator: AppAccount; kind?: "upgrade" | "restart"; scheduledAt: string; packages: Record<string, string>; upgradeDetails?: UpgradeDetail[]; submissionRemark?: string }) => void;
   onReviewUpgradeApproval?: (id: string, result: "approved" | "rejected", reviewRemark?: string) => void;
   onReapplyUpgradeApproval?: (id: string, submissionRemark?: string) => void;
   onMarkNotificationsRead?: () => void;
@@ -2305,11 +2306,11 @@ export default function Events({
         } : undefined}
         trailing={<>
           {/* Demo 用：通力 / 仟帆快速切换，直接以各平台的默认账号进入 */}
-          <PlatformQuickSwitch user={displayUser} language={language} onSwitchAccount={onSwitchAccount} />
+          {SHOW_DEMO_CHROME && <PlatformQuickSwitch user={displayUser} language={language} onSwitchAccount={onSwitchAccount} />}
           <Frame3 language={language} onLanguageChange={toggleLanguage} user={displayUser} onLogout={onLogout} onSwitchAccount={onSwitchAccount} taskBadgeCount={taskBadgeCount ?? 2} notifications={notifications ?? []} onMarkNotificationsRead={() => onMarkNotificationsRead?.()} onOpenApprovalCenter={() => { setApprovalTab("pending"); handleSidebarItemChange("approval-center"); }} onOpenFeedback={() => handleSidebarItemChange("feedback")} onOpenTaskList={() => handleSidebarItemChange("task-list")} onOpenMessageCenter={() => handleSidebarItemChange("message-center")} />
         </>}
       >
-        <p className="-ml-5 rounded-sm border border-stroke bg-secondarycontainer px-2 py-1 whitespace-nowrap text-foot12 text-disabled">Demo（调整窗口尺寸，自动响应为Mobile）</p>
+        {SHOW_DEMO_CHROME && <p className="-ml-5 rounded-sm border border-stroke bg-secondarycontainer px-2 py-1 whitespace-nowrap text-foot12 text-disabled">Demo（调整窗口尺寸，自动响应为Mobile）</p>}
       </TopNav>
 
       {/* 侧边导航 —— 设计系统组件。宽度（展开 232 / 折叠 64）由组件内部控制，

@@ -154,9 +154,101 @@ function hourEvents(deviceId: string, hour: number): DeviceEvent[] {
   return events;
 }
 
-/** [start, end) 内的业务事件，按时间倒序（最新在前）。 */
-export function getDeviceEvents(deviceId: string, start: number, end: number): DeviceEvent[] {
+// ---------------------------------------------------------------------------
+// 演示设备 38294129：最新一条事件前后 ±30 秒内密集分布 7 类事件，时间线第一屏色块丰富
+// ---------------------------------------------------------------------------
+
+export const RICH_EVENTS_DEVICE_ID = "38294129";
+
+/**
+ * 每类事件在簇内的时间偏移（秒，相对锚点事件），分散在 ±45 秒内，同一行相邻色块相隔很远、不重叠；
+ * 锚点之后的事件都晚于页签的「现在」+1 秒（列表查询的右边界），所以锚点（偏移 0 的故障 15119）就是事件列表第一条（最近的锚点后事件是 +11 秒）。
+ */
+const RICH_CLUSTER: [DeviceEventType, number[]][] = [
+  // 每行 1–2 块、彼此错开，铺满第一屏左右两侧（1440 宽约 ±30 秒），再往外各有几块翻看时可见
+  ["fault", [-34, 0, 38]],
+  ["alarm", [-18, 24]],
+  ["mode", [-41, 11]],
+  ["customer", [-7, 33]],
+  ["service", [-27, 17]],
+  ["repair", [-13, 45]],
+  ["maintenance", [-38, 28]],
+];
+/** 簇外再在锚点前后 25 分钟内散落一些，左右翻看时也有内容 */
+const RICH_SCATTER_PER_TYPE = 4;
+
+/** 锚点 = 页签「现在」往前 1 秒：每次打开设备事件页签都重新以当下为准，锚点之后的簇内事件都在「现在」之后。 */
+const richAnchorTime = (now: number) => now - 1000;
+
+function richEvent(type: DeviceEventType, time: number, id: string, random: () => number): DeviceEvent {
+  const pickOne = <T,>(items: T[]) => items[Math.floor(random() * items.length)];
+  const recovered = random() < 0.6 ? "recovered" : "unrecovered";
+  switch (type) {
+    case "fault": {
+      const [code, description] = pickOne(FAULTS);
+      return { id, type, code, description, time, status: recovered };
+    }
+    case "alarm":
+      return { id, type, code: null, description: null, time, status: null };
+    case "mode": {
+      const [from, to] = pickOne(MODES);
+      return { id, type, code: null, description: `${from}→${to}`, time, status: null };
+    }
+    case "customer": {
+      const [code, description] = pickOne(CUSTOMER);
+      return { id, type, code, description, time, status: recovered };
+    }
+    case "service": {
+      const [code, description] = pickOne(SERVICE);
+      return { id, type, code, description, time, status: recovered };
+    }
+    case "repair":
+      return { id, type, code: String(58300000 + Math.floor(random() * 99999)), description: pickOne(REPAIR), time, status: recovered };
+    case "maintenance":
+      return { id, type, code: String(94900000 + Math.floor(random() * 99999)), description: pickOne(MAINTENANCE), time, status: null };
+  }
+}
+
+function richEvents(now: number): DeviceEvent[] {
+  const anchor = richAnchorTime(now);
+  const random = createRandom(seedOf(RICH_EVENTS_DEVICE_ID, 0, 7));
+  const events: DeviceEvent[] = [];
+  for (const [type, offsets] of RICH_CLUSTER) {
+    offsets.forEach((offset, index) => events.push(richEvent(type, anchor + offset * 1000, `${RICH_EVENTS_DEVICE_ID}-rich-${type}-${index}`, random)));
+    for (let index = 0; index < RICH_SCATTER_PER_TYPE; index++) {
+      // 散落在锚点之前 1–25 分钟（之后的同理放在「现在」之后，不会抢列表第一条）
+      const minutes = 1 + random() * 24;
+      const time = anchor + Math.round((index % 2 === 0 ? -minutes : minutes) * 60) * 1000;
+      events.push(richEvent(type, time, `${RICH_EVENTS_DEVICE_ID}-scatter-${type}-${index}`, random));
+    }
+  }
+  // 锚点固定为故障 15119（列表第一条）
+  const head = events.find((event) => event.id === `${RICH_EVENTS_DEVICE_ID}-rich-fault-1`);
+  if (head) {
+    head.code = "15119";
+    head.description = "运行过程中厅门触点断开";
+    head.status = "unrecovered";
+  }
+  return events;
+}
+
+/**
+ * [start, end) 内的业务事件，按时间倒序（最新在前）。
+ * now：页签挂载时的「现在」，只有演示设备 38294129 用它确定密集事件簇的位置（列表与时间线要传同一个值）。
+ */
+export function getDeviceEvents(deviceId: string, start: number, end: number, now = Math.floor(Date.now() / 1000) * 1000): DeviceEvent[] {
   const result: DeviceEvent[] = [];
+  if (deviceId === RICH_EVENTS_DEVICE_ID) {
+    // 常规按小时生成的事件里，锚点前 1 分钟之后的去掉，保证锚点是列表第一条、簇内不和随机事件叠在一起
+    const anchor = richAnchorTime(now);
+    for (const event of richEvents(now)) if (event.time >= start && event.time < end) result.push(event);
+    for (let hour = Math.floor(start / HOUR); hour * HOUR < end; hour++) {
+      for (const event of hourEvents(deviceId, hour)) {
+        if (event.time >= start && event.time < end && event.time < anchor - 60_000) result.push(event);
+      }
+    }
+    return result.sort((a, b) => b.time - a.time);
+  }
   for (let hour = Math.floor(start / HOUR); hour * HOUR < end; hour++) {
     for (const event of hourEvents(deviceId, hour)) {
       if (event.time >= start && event.time < end) result.push(event);
@@ -182,6 +274,8 @@ function bucketMotion(deviceId: string, bucket: number): { segments: MotionSegme
   const calls: CallRecord[] = [];
   let running = random() < 0.5;
   let index = 0;
+  // 演示设备 38294129：呼梯更密（每次运行前都有呼梯，静止较长时中途再来一次轿内呼梯），呼叫记录行也有色块
+  const rich = deviceId === RICH_EVENTS_DEVICE_ID;
   while (cursor < end) {
     const duration = (running ? 8 + Math.floor(random() * 18) : 6 + Math.floor(random() * 40)) * 1000;
     const segmentEnd = Math.min(end, cursor + duration);
@@ -190,10 +284,11 @@ function bucketMotion(deviceId: string, bucket: number): { segments: MotionSegme
       if (target === level) target = (level + 3) % FLOORS.length;
       segments.push({ id: `${deviceId}-m${bucket}-${index}`, state: "running", start: cursor, end: segmentEnd, from: FLOORS[level], to: FLOORS[target], fromLevel: level, toLevel: target });
       // 运行前多半有一次呼梯
-      if (random() < 0.45) calls.push({ id: `${deviceId}-c${bucket}-${index}`, time: Math.max(bucket * BUCKET, cursor - 4000), kind: random() < 0.5 ? "hall" : "car", floor: FLOORS[target] });
+      if (rich || random() < 0.45) calls.push({ id: `${deviceId}-c${bucket}-${index}`, time: Math.max(bucket * BUCKET, cursor - 4000), kind: random() < 0.5 ? "hall" : "car", floor: FLOORS[target] });
       level = target;
     } else {
       segments.push({ id: `${deviceId}-m${bucket}-${index}`, state: "static", start: cursor, end: segmentEnd, from: FLOORS[level], fromLevel: level });
+      if (rich && segmentEnd - cursor >= 20_000) calls.push({ id: `${deviceId}-cs${bucket}-${index}`, time: cursor + Math.floor((segmentEnd - cursor) / 2 / 1000) * 1000, kind: "car", floor: FLOORS[Math.floor(random() * FLOORS.length)] });
     }
     cursor = segmentEnd;
     running = !running;
