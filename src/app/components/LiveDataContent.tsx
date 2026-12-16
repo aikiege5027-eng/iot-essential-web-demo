@@ -18,6 +18,7 @@ import {
   ElevatorDoorOpenIcon,
   LayersIcon,
   LevelingIcon,
+  MeasureIcon,
   More1Icon,
   Refresh1Icon,
   ThermometerIcon,
@@ -31,7 +32,7 @@ import {
 import { DetailSection } from "./device-detail/DetailSection";
 import { MetricCard, type MetricCardMetric, type MetricCardTone } from "./device-detail/MetricCard";
 import { StatusLabel } from "./StatusLabel";
-import { getNkeSensorLayout, getRegistrationDeviceData, isNkeDevice, type NkeSensorLayout, type QueryDevice } from "../data/deviceQuery";
+import { getNkeSensorLayout, getRegistrationDeviceData, hasLaserLeveling, isNkeDevice, type NkeSensorLayout, type QueryDevice } from "../data/deviceQuery";
 import { CONNECTION_310_REGISTRATION_DATA, type CloudModule } from "../data/deviceRegistration";
 import type { SmlRegistration } from "./mobile/Mobile310RegistrationFlow";
 
@@ -89,6 +90,10 @@ const T = {
     runDuration: "Run Duration",
     startFloor: "Start Floor",
     stopFloor: "Stop Floor",
+    levelingAccuracy: "Leveling Accuracy",
+    rawDeviation: "Raw Deviation",
+    runMeasurement: "Run Measurement",
+    actualAccuracy: "Actual Accuracy",
     upward: "Moving up",
     values: { normal: "Normal", closed: "Closed", opened: "Open", inZone: "In Zone", level: "Level" },
     columns: {
@@ -148,6 +153,10 @@ const T = {
     runDuration: "运行持续时间",
     startFloor: "启动楼层",
     stopFloor: "停止楼层",
+    levelingAccuracy: "平层精度",
+    rawDeviation: "原始偏差",
+    runMeasurement: "运行测量",
+    actualAccuracy: "实际精度",
     upward: "上行",
     values: { normal: "正常", closed: "已关门", opened: "已开门", inZone: "在门区", level: "水平" },
     columns: {
@@ -262,6 +271,14 @@ function RealtimeDataSection({ t, nke, layout, sourceSwitch }: { t: Copy; nke: b
   );
 }
 
+/** 激光平层传感器（仅加装的 NKE 设备）：模拟一次 11F 停靠的数据，单位 mm。 */
+function laserLevelingMetrics(t: Copy): MetricCardMetric[] {
+  return [
+    { id: "leveling-raw-deviation", label: t.rawDeviation, value: "+3.2mm", icon: MeasureIcon },
+    { id: "leveling-run-measurement", label: t.runMeasurement, value: "+2.6mm", icon: MeasureIcon },
+    { id: "leveling-actual-accuracy", label: t.actualAccuracy, value: "0.6mm", icon: MeasureIcon },
+  ];
+}
 function SensorDataSection({ t, layout }: { t: Copy; layout: NkeSensorLayout }) {
   const doorSensor: MetricCardMetric[] = [
     { id: "temperature", label: t.temperature, value: "23.5℃", icon: ThermometerIcon },
@@ -311,7 +328,8 @@ function SensorDataSection({ t, layout }: { t: Copy; layout: NkeSensorLayout }) 
   );
 }
 
-function OperationDataSection({ t }: { t: Copy }) {
+/** `laser`：加装激光平层传感器的 NKE 设备，运行数据里用分割线另起一组「平层精度」。 */
+function OperationDataSection({ t, laser }: { t: Copy; laser: boolean }) {
   const metrics: MetricCardMetric[] = [
     { id: "run-duration", label: t.runDuration, value: "30s", icon: ClockIcon },
     { id: "start-floor", label: t.startFloor, value: "1F [2]", icon: LayersIcon },
@@ -320,7 +338,17 @@ function OperationDataSection({ t }: { t: Copy }) {
   ];
   return (
     <LiveSection id="live-operation-title" title={t.operationData} timestamp={TIMESTAMP}>
-      <MetricGrid metrics={metrics} tone="neutral" columns="grid-cols-2 xl:grid-cols-4" />
+      {laser ? (
+        <div className="flex flex-col gap-3">
+          <MetricGrid metrics={metrics} tone="neutral" columns="grid-cols-2 xl:grid-cols-4" />
+          <section aria-labelledby="live-operation-laser-leveling" className="flex flex-col gap-1">
+            <GroupDivider id="live-operation-laser-leveling" label={t.levelingAccuracy} />
+            <MetricGrid metrics={laserLevelingMetrics(t)} tone="neutral" columns="grid-cols-2 xl:grid-cols-4" />
+          </section>
+        </div>
+      ) : (
+        <MetricGrid metrics={metrics} tone="neutral" columns="grid-cols-2 xl:grid-cols-4" />
+      )}
     </LiveSection>
   );
 }
@@ -519,6 +547,8 @@ export function LiveDataContent({ language, device }: { language: Language; devi
   // 两套数据都有时，实时数据可切换云管家 / SML（默认云管家）
   const registration = device ? getRegistrationDeviceData(device.id) : null;
   const [source, setSource] = useState<"cloud" | "sml">("cloud");
+  // 激光平层传感器只在少数加装的 NKE 设备上有
+  const laser = !!device && hasLaserLeveling(device);
   const groups = registration
     ? [...(registration.cloud ? toModuleGroups(registration.cloud, "cloud") : []), ...(registration.sml ? [smlModuleGroup(registration.sml)] : [])]
     : undefined;
@@ -533,7 +563,7 @@ export function LiveDataContent({ language, device }: { language: Language; devi
       {/* 云管家与 SML 的实时数据字段相同（与注册页一致）；切换时按来源重新渲染 */}
       <RealtimeDataSection key={source} t={t} nke={nke} layout={layout} sourceSwitch={sourceSwitch} />
       {nke && <SensorDataSection t={t} layout={layout} />}
-      <OperationDataSection t={t} />
+      <OperationDataSection t={t} laser={laser} />
       <ModuleInfoSection t={t} groups={groups} />
     </div>
   );

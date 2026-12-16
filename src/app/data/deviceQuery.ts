@@ -159,6 +159,12 @@ const NKE_SENSOR_LAYOUTS: NkeSensorLayout[] = [
   { doors: 1, machine: false },
   { doors: 2, machine: false },
 ];
+/**
+ * 激光平层传感器：只有少数 NKE 设备加装，运行数据里才有「原始偏差 / 运行测量 / 实际精度」。
+ * 演示用 2 台（通力）：30358922 上海未来医院DT3、30359144 北京天街花园DT12。
+ */
+const LASER_LEVELING_DEVICE_IDS = new Set(["30358922", "30359144"]);
+export const hasLaserLeveling = (device: Pick<QueryDevice, "id" | "controller">) => isNkeDevice(device) && LASER_LEVELING_DEVICE_IDS.has(device.id);
 export const getNkeSensorLayout = (device: Pick<QueryDevice, "id">): NkeSensorLayout => NKE_SENSOR_LAYOUTS[pick(device.id, 19, NKE_SENSOR_LAYOUTS.length)];
 /**
  * 设备注册与设备查询打通：设备注册里的 31031001（LCE 控制器，已有云管家，可补注册 SML）作为一台固定设备加入查询数据，
