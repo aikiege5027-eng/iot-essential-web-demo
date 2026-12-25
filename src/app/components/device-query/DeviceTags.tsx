@@ -72,6 +72,10 @@ const STEWARD_STYLE: Record<OverviewDevice["status"], string> = {
   unregistered: "border-component-border bg-page text-disabled",
 };
 
+/** 云管家状态的完整读法（组梯成员胶囊的读屏文字等复用）。 */
+export const stewardStatusText = (device: Pick<OverviewDevice, "status" | "offlineDays">, language: Language) =>
+  STEWARD_COPY[language][device.status](device.offlineDays);
+
 export function StewardStatusTag({ device, language }: { device: Pick<OverviewDevice, "status" | "offlineDays">; language: Language }) {
   const text = STEWARD_COPY[language][device.status](device.offlineDays);
   return (

@@ -4,6 +4,7 @@ import { StickyTabBar } from "./StickyTabBar";
 import { RegistrationCameraIcon, RegistrationModuleTabIcon, RegistrationRealtimeTabIcon, RegistrationScanIcon, RegistrationSuccessIcon } from "../icons/registration-icons";
 import { DeviceSummary, Mobile310RegistrationFlow, RegistrationNotice } from "./Mobile310RegistrationFlow";
 import { RegistrationPendingDialog } from "./RegistrationPendingDialog";
+import { RegistrationFloorLearningCompleteDialog } from "./RegistrationFloorLearningCompleteDialog";
 import { RegistrationActionSheet } from "./RegistrationActionSheet";
 import { RegistrationLoadingToast, RegistrationTopMessage } from "./RegistrationToasts";
 import { Mobile320ConnectionView } from "./Mobile320ConnectionView";
@@ -47,6 +48,27 @@ type DataTab = "module" | "floor" | "realtime";
 type StandardLifecycle = "offline" | "online" | "submoduleLoading" | "ready";
 type CheckState = "idle" | "checking" | "done";
 type FunctionChecks = { door: CheckState; travel: CheckState };
+type FloorLearningStatus = "pending" | "complete";
+type Completed320Registration = {
+  serial: string;
+  sensors: RegistrationSensorConfig[];
+  floors: RegistrationFloor[];
+  floorCount: string;
+  averageSpacing: string;
+  photoState: Extract<FloorPhotoState, "done">;
+  floorLearningStatus: FloorLearningStatus;
+};
+
+/** 用于演示两天后自动学习覆盖的更精确层间距，保留末层无间距的规则。 */
+const FLOOR_LEARNING_OFFSETS = [-2, 1, 0, 2, -1] as const;
+
+function applyLearnedFloorSpacing(floors: RegistrationFloor[]) {
+  return floors.map((floor, index) => {
+    if (index === floors.length - 1 || !isPositiveFinite(floor.spacing)) return { ...floor };
+    const refined = Math.max(1, Number(floor.spacing) + FLOOR_LEARNING_OFFSETS[index % FLOOR_LEARNING_OFFSETS.length]);
+    return { ...floor, spacing: String(Number(refined.toFixed(1))) };
+  });
+}
 
 const isPositiveFinite = (value: string) => {
   const number = Number(value);
@@ -152,6 +174,10 @@ export function MobileDeviceRegistration({ language, onReturnHome, resetRequest 
   const [registered310, setRegistered310] = useState(false);
   // 31031001：同样已注册，但线下新增了 SML 传感器，顶部提示可以注册 SML 信息。
   const [smlPending, setSmlPending] = useState(false);
+  // 32032032 完成注册后，当前会话中保留其配置；再次验证该设备号时直接打开设备数据。
+  const [completed320Registration, setCompleted320Registration] = useState<Completed320Registration | null>(null);
+  const [floorLearningCompleteOpen, setFloorLearningCompleteOpen] = useState(false);
+  const [restartFloorLearning, setRestartFloorLearning] = useState(false);
   const [incompleteOpen, setIncompleteOpen] = useState(false);
   const installationRunRef = useRef(0);
 
@@ -194,6 +220,8 @@ export function MobileDeviceRegistration({ language, onReturnHome, resetRequest 
     setSensorsPending(false);
     setRegistered310(false);
     setSmlPending(false);
+    setFloorLearningCompleteOpen(false);
+    setRestartFloorLearning(false);
   };
 
   useEffect(() => {
@@ -213,6 +241,41 @@ export function MobileDeviceRegistration({ language, onReturnHome, resetRequest 
         setSerial(registeredSmlDevice.serial);
         setTab("module");
         setPhase("connection310data");
+        return;
+      }
+      if (equipment === ADVANCED_EQUIPMENT_NUMBER && completed320Registration) {
+        // 本次会话刚完成注册的 32032032：保留用户填写的传感器与楼层配置，直接回到设备数据。
+        const sensorByKind = new Map(completed320Registration.sensors.map((sensor) => [sensor.kind, sensor]));
+        const cloneSensor = (kind: RegistrationSensorKind): RegistrationSensorConfig => {
+          const sensor = sensorByKind.get(kind);
+          return sensor
+            ? { ...sensor, ports: [...sensor.ports] }
+            : { kind, enabled: kind === "doorA", placement: kind === "machine" ? "machine room" : "", serial: "", ports: ["", "", "", ""] };
+        };
+        const learningComplete = completed320Registration.floorLearningStatus === "pending";
+        const nextFloors = learningComplete
+          ? applyLearnedFloorSpacing(completed320Registration.floors)
+          : completed320Registration.floors.map((floor) => ({ ...floor }));
+        setSerial(completed320Registration.serial);
+        setDoorA(cloneSensor("doorA"));
+        setDoorB(cloneSensor("doorB"));
+        setMachine(cloneSensor("machine"));
+        setFloors(nextFloors);
+        setFloorCount(completed320Registration.floorCount);
+        setAverageSpacing(completed320Registration.averageSpacing);
+        setFloorError("");
+        setPhotoState(completed320Registration.photoState);
+        setPhotoToast(false);
+        if (learningComplete) {
+          setCompleted320Registration({ ...completed320Registration, floors: nextFloors, floorLearningStatus: "complete" });
+          setFloorLearningCompleteOpen(true);
+        }
+        setSensorsPending(false);
+        setSmlPending(false);
+        resetInstallationRun();
+        setTab("module");
+        setRegisteredView(true);
+        setPhase("postcheck");
         return;
       }
       if (equipment === REGISTERED_320_EQUIPMENT_NUMBER || equipment === REGISTERED_320_INCOMPLETE_EQUIPMENT_NUMBER || equipment === REGISTERED_320_SML_EQUIPMENT_NUMBER) {
@@ -582,7 +645,15 @@ export function MobileDeviceRegistration({ language, onReturnHome, resetRequest 
   }
 
   if (phase === "connecting") {
-    return <Mobile320ConnectionView language={language} step={connectionStep} sensors={configuredSensors} floors={floors} onNext={() => { resetInstallationRun(); setPhase("installing"); }} />;
+    return <Mobile320ConnectionView language={language} step={connectionStep} sensors={configuredSensors} floors={floors} onNext={() => {
+      resetInstallationRun();
+      if (restartFloorLearning) {
+        setRestartFloorLearning(false);
+        setPhase("postcheck");
+        return;
+      }
+      setPhase("installing");
+    }} />;
   }
 
   if (phase === "installing") {
@@ -615,13 +686,32 @@ export function MobileDeviceRegistration({ language, onReturnHome, resetRequest 
           floors={floors}
           skipped={!registeredView && !checksComplete}
           registered={registeredView}
+          floorLearningPending={!registeredView || completed320Registration?.floorLearningStatus === "pending"}
           unconfigured={registeredView && sensorsPending ? ["machine"] : []}
           smlPending={registeredView && smlPending}
           onBack={() => registeredView ? reset() : setIncompleteOpen(true)}
           onRefresh={() => MessagePlugin.success(language === "cn" ? "数据已刷新" : "Data refreshed", 3000)}
           onFloorLabels={(labels) => setFloors((current) => current.map((floor, index) => ({ ...floor, label: labels[index] ?? floor.label })))}
-          onReconfigure={() => { resetInstallationRun(); setRegisteredView(false); setSensorsPending(false); setPhase("config320"); setTab("module"); }}
-          onComplete={reset}
+          onReconfigure={() => { resetInstallationRun(); setRestartFloorLearning(false); setRegisteredView(false); setSensorsPending(false); setPhase("config320"); setTab("module"); }}
+          onComplete={() => {
+            if (!registeredView && equipment === ADVANCED_EQUIPMENT_NUMBER) {
+              setCompleted320Registration({
+                serial: serial.trim(),
+                sensors: configuredSensors.map((sensor) => ({ ...sensor, ports: [...sensor.ports] })),
+                floors: floors.map((floor) => ({ ...floor })),
+                floorCount,
+                averageSpacing,
+                photoState: "done",
+                floorLearningStatus: "pending",
+              });
+            }
+            reset();
+          }}
+        />
+        <RegistrationFloorLearningCompleteDialog
+          language={language}
+          visible={floorLearningCompleteOpen}
+          onConfirm={() => setFloorLearningCompleteOpen(false)}
         />
         <RegistrationPendingDialog language={language} visible={incompleteOpen} onRestart={() => { setIncompleteOpen(false); reset(); }} onStay={() => setIncompleteOpen(false)} />
       </>
@@ -687,6 +777,9 @@ export function MobileDeviceRegistration({ language, onReturnHome, resetRequest 
                   floorCount={floorCount}
                   averageSpacing={averageSpacing}
                   floorError={floorError}
+                  showRestartLearning={completed320Registration !== null}
+                  restartLearning={restartFloorLearning}
+                  onRestartLearningChange={setRestartFloorLearning}
                   onUpload={() => setPhotoOpen(true)}
                   onRemovePhoto={removePhoto}
                   onCount={setFloorCount}
@@ -696,7 +789,7 @@ export function MobileDeviceRegistration({ language, onReturnHome, resetRequest 
                   onFloor={updateFloor}
                 />
               )}
-              {tab === "realtime" && <RealtimePanel language={language} ready={false} skipped={false} />}
+              {tab === "realtime" && <RealtimePanel language={language} ready={completed320Registration !== null} skipped={false} />}
             </div>
           </div>
         ) : (

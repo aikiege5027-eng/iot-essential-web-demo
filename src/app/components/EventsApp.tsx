@@ -37,7 +37,7 @@ import DeviceOverviewContent, { type DeviceOverviewView } from "./DeviceOverview
 import DeviceQueryContent from "./DeviceQueryContent";
 import { DeviceInfoCard } from "./device-query/DeviceInfoCard";
 import { SHOW_DEMO_CHROME } from "../dev/demoChrome";
-import type { QueryDevice } from "../data/deviceQuery";
+import { pushRecentDeviceId, type QueryDevice } from "../data/deviceQuery";
 import { DeviceDetailTabs } from "./device-detail/DeviceDetailTabs";
 import { DeviceEventsTab } from "./device-detail/DeviceEventsTab";
 import { OperationRecordsTab } from "./device-detail/OperationRecordsTab";
@@ -2415,7 +2415,20 @@ export default function Events({
             <>
           {/* 设备详情顶部信息卡：与查询结果同一个组件（白底描边变体） */}
           <div className="mx-6 mt-5">
-            <DeviceInfoCard device={selectedQueryDevice} language={language} variant="detail" edition={currentEdition} />
+            <DeviceInfoCard
+              device={selectedQueryDevice}
+              language={language}
+              variant="detail"
+              edition={currentEdition}
+              // 组梯：点同组其他设备的胶囊，直接切到那台设备的详情（记入最近查看，回到实时数据页签并滚回顶部）
+              onOpenGroupDevice={(device) => {
+                pushRecentDeviceId(currentEdition, displayUser.email, device.id);
+                onSelectedQueryDeviceChange?.(device);
+                setSelectedQueryDevice(device);
+                setActiveTab('liveData');
+                scrollContainerRef.current?.scrollTo({ top: 0 });
+              }}
+            />
           </div>
 
           {/* 页签（Figma 5813:34058）：吸顶后铺满宽度，未吸顶时与上方面板同宽 */}

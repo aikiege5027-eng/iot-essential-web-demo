@@ -23,6 +23,8 @@ const copy = {
     countHint: "输入总楼层数后，点击生成楼层标签，自动生成楼层信息", countPlaceholder: "请输入总楼层数", generate: "生成楼层标签",
     spacingHint: "输入平均层间距后，点击填充，自动填写楼层间距", spacingPlaceholder: "请输入平均层间距（cm）", fill: "填充",
     labelsHint: "至多勾选两个停靠最多的楼层作为基准楼层并安装磁条，开始连接时确保网络通畅，过程中不要移动电梯",
+    restartLearning: "重新进行楼层自学习",
+    restartLearningHint: "勾选后点击“开始连接”，设备将重新进行楼层自学习，校准楼层间距的数值。",
     base: "基准楼层", mark: "标记楼层", gap: "楼层间距", gapPlaceholder: "楼层间距", floorSuffix: "层",
   },
   en: {
@@ -34,17 +36,23 @@ const copy = {
     countHint: "Enter the total floors, then generate floor labels to create the floor list", countPlaceholder: "Enter the total floors", generate: "Generate labels",
     spacingHint: "Enter the average spacing, then fill to apply it to every floor gap", spacingPlaceholder: "Enter the average spacing (cm)", fill: "Fill",
     labelsHint: "Tick at most two of the busiest floors as base floors and install magnet strips. Keep the network stable and do not move the elevator while connecting.",
+    restartLearning: "Learn floor spacing again",
+    restartLearningHint: "Recommended after replacing magnet strips. After connecting, the elevator collects floor spacing while running and updates these values automatically.",
     base: "Base floor", mark: "Floor label", gap: "Spacing", gapPlaceholder: "Spacing", floorSuffix: "F",
   },
 } as const;
 
-export function Mobile320FloorPanel({ language, photoState, floors, floorCount, averageSpacing, floorError, onUpload, onRemovePhoto, onCount, onGenerate, onSpacing, onFill, onFloor }: {
+export function Mobile320FloorPanel({ language, photoState, floors, floorCount, averageSpacing, floorError, showRestartLearning, restartLearning, onRestartLearningChange, onUpload, onRemovePhoto, onCount, onGenerate, onSpacing, onFill, onFloor }: {
   language: MobileLang;
   photoState: FloorPhotoState;
   floors: RegistrationFloor[];
   floorCount: string;
   averageSpacing: string;
   floorError: string;
+  /** 已注册设备重新配置时，允许用户明确请求下一次连接重新学习层间距。 */
+  showRestartLearning?: boolean;
+  restartLearning?: boolean;
+  onRestartLearningChange?: (value: boolean) => void;
   onUpload: () => void;
   onRemovePhoto: () => void;
   onCount: (value: string) => void;
@@ -161,6 +169,24 @@ export function Mobile320FloorPanel({ language, photoState, floors, floorCount, 
 
           <FloorCard title={t.labels} titleId="connection-320-labels-title">
             <div className="flex flex-col gap-2 pt-2 pb-4">
+              {showRestartLearning && (
+                <div className="mx-3 rounded-md bg-brand-light p-3">
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-label={t.restartLearning}
+                    aria-checked={Boolean(restartLearning)}
+                    onClick={() => onRestartLearningChange?.(!restartLearning)}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-xs border-0 bg-transparent p-0 text-left text-body font-medium text-primary-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-base"
+                  >
+                    <span aria-hidden="true" className={`relative flex size-4 shrink-0 items-center justify-center rounded-sm border ${restartLearning ? "border-brand-base bg-brand-base" : "border-component-border bg-container"}`}>
+                      {restartLearning && <span className="mb-0.5 h-2.5 w-1.5 rotate-45 border-r-2 border-b-2 border-white-text" />}
+                    </span>
+                    <span>{t.restartLearning}</span>
+                  </button>
+                  <p className="mt-1 mb-0 pl-7 text-foot12 text-secondary-text">{t.restartLearningHint}</p>
+                </div>
+              )}
               <p className="m-0 px-4 text-foot12 text-placeholder">{t.labelsHint}</p>
               <div className="flex items-start gap-2 px-3">
                 <div className={`flex shrink-0 flex-col gap-4 ${floors.length >= 10 ? "w-[76px]" : "w-16"}`}>

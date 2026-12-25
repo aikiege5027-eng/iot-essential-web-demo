@@ -1,10 +1,17 @@
 // 这里不用 cn()：tailwind-merge 会把自定义字号类 text-foot12 / text-body 当成颜色类，与 text-success 等冲突后丢掉
 import cn from "clsx";
+import { useEffect, useRef, useState } from "react";
+import { Drawer } from "tdesign-react";
+import type { AppEdition } from "../../data/accounts";
+import { getWorkgroupPath } from "../../data/deviceOverview";
 import type { DeviceModule, QueryDevice } from "../../data/deviceQuery";
 import { deviceQueryCopy } from "../device-query/copy";
 import { RegistrationSourceTag, ServiceTag, SimStatusTag, StewardStatusTag } from "../device-query/DeviceTags";
 import { EscalatorIcon, WalkwayIcon } from "../icons/device-detail-icons";
-import { ElevatorIcon } from "../icons/device-icons";
+import { ElevatorGroupIcon, ElevatorIcon } from "../icons/device-icons";
+import { GroupMembersRow, GroupRoleTag } from "../device-query/GroupElevator";
+import { InfoCircleIcon } from "../icons/info-circle";
+import { CloseMIcon } from "../icons/mobile-icons";
 import type { MobileLang } from "./MobileShell";
 
 const EQUIPMENT_ICON = { elevator: ElevatorIcon, escalator: EscalatorIcon, walkway: WalkwayIcon };
@@ -51,18 +58,26 @@ export function MobileDeviceCard({
   language,
   showModules = false,
   onOpen,
+  groupMembers,
+  nested = false,
 }: {
   device: QueryDevice;
   language: MobileLang;
   showModules?: boolean;
   onOpen?: () => void;
+  /** 最近查看里组梯折叠成主梯卡片时传入：卡片底部显示「同组梯」信息行（胶囊只放梯号）与展开开关 */
+  groupMembers?: { members: QueryDevice[]; expanded: boolean; controlsId: string; onToggle: () => void };
+  /** 组梯展开后挂在主梯下面的副梯子卡片：白底描边 */
+  nested?: boolean;
 }) {
   const t = deviceQueryCopy[language];
-  const EquipmentIcon = EQUIPMENT_ICON[device.equipment];
+  // 组梯（并联 / 群控）用 elevator-group 图标代替单梯图标
+  const EquipmentIcon = device.group ? ElevatorGroupIcon : EQUIPMENT_ICON[device.equipment];
   const title = (
     <>
       <EquipmentIcon className="size-7 shrink-0 text-icon-primary" />
       <span className="min-w-0 truncate text-h7 font-medium text-primary-text">{device.name}</span>
+      {device.group && <GroupRoleTag role={device.group.role} language={language} />}
       <span className="shrink-0 rounded-md border border-stroke bg-container px-1.5 py-0.5 text-body font-medium text-primary-text tabular-nums">
         #{device.id}
       </span>
@@ -72,7 +87,8 @@ export function MobileDeviceCard({
   return (
     <article
       className={cn(
-        "relative flex flex-col gap-3 rounded-md bg-secondarycontainer p-3",
+        "relative flex flex-col gap-3 rounded-md p-3",
+        nested ? "border border-stroke bg-container" : "bg-secondarycontainer",
         // 点击反馈只用极浅的底色变化（默认灰与 hover 灰 8:2 混合）；焦点环只在键盘聚焦时出现
         onOpen &&
           "transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-focus hover:bg-[color-mix(in_srgb,var(--bg-color-secondarycontainer),var(--bg-color-secondarycontainer-hover)_20%)]",
@@ -115,18 +131,99 @@ export function MobileDeviceCard({
           ))}
         </ul>
       )}
+
+      {groupMembers && groupMembers.members.length > 0 && (
+        <GroupMembersRow
+          compact
+          members={groupMembers.members}
+          language={language}
+          expanded={groupMembers.expanded}
+          controlsId={groupMembers.controlsId}
+          onToggle={groupMembers.onToggle}
+        />
+      )}
     </article>
   );
 }
 
 /* ---------------------------------------------------------------------------
- * 设备详情顶部的设备卡（老版本移动端设备详情页样式，详情页待后续设计更新）：
- * 白底描边圆角 8、内边距 16；设备图标 28 + 设备名 H6 + 编号胶囊；设备标签；四行左标签右数值。
+ * 「负责工作组」的值：单行显示，放不下时自动来回滚动（移动端没有悬停，不能像 Web 端 MarqueeText 那样悬停才滚）。
+ * 节奏：开头停 1.5s → 30px/s 滚到末尾 → 停 1.5s → 滚回开头，循环；两端 12px 渐隐提示还有内容。
+ * 放得下时静止右对齐；系统开启「减少动态效果」时不滚动，全文在底部面板里看。
  * ------------------------------------------------------------------------- */
 
-export function MobileDeviceDetailCard({ device, language }: { device: QueryDevice; language: MobileLang }) {
+const MARQUEE_SPEED = 30;
+const MARQUEE_FADE = 12;
+function AutoMarqueeText({ text }: { text: string }) {
+  const boxRef = useRef<HTMLSpanElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+  const [overflow, setOverflow] = useState(0);
+  useEffect(() => {
+    const box = boxRef.current;
+    const inner = textRef.current;
+    if (!box || !inner) return;
+    const update = () => setOverflow(Math.max(0, Math.ceil(inner.scrollWidth - box.clientWidth)));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [text]);
+  useEffect(() => {
+    const inner = textRef.current;
+    if (!inner || overflow <= 0) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // 起止各多走一段渐隐宽度，让首尾文字完整露出
+    const from = MARQUEE_FADE;
+    const to = -overflow - MARQUEE_FADE;
+    const move = ((from - to) / MARQUEE_SPEED) * 1000;
+    const hold = 1500;
+    const total = hold + move + hold + move;
+    const animation = inner.animate(
+      [
+        { transform: `translateX(${from}px)`, offset: 0 },
+        { transform: `translateX(${from}px)`, offset: hold / total },
+        { transform: `translateX(${to}px)`, offset: (hold + move) / total },
+        { transform: `translateX(${to}px)`, offset: (hold + move + hold) / total },
+        { transform: `translateX(${from}px)`, offset: 1 },
+      ],
+      { duration: total, iterations: Infinity, easing: "linear" },
+    );
+    return () => animation.cancel();
+  }, [overflow, text]);
+  const scrolling = overflow > 0;
+  return (
+    <span
+      ref={boxRef}
+      className={cn("block min-w-0 flex-1 overflow-hidden whitespace-nowrap tabular-nums", scrolling ? "text-left" : "text-right")}
+      style={
+        scrolling
+          ? {
+              maskImage: `linear-gradient(90deg, transparent 0, #000 ${MARQUEE_FADE}px, #000 calc(100% - ${MARQUEE_FADE}px), transparent 100%)`,
+              WebkitMaskImage: `linear-gradient(90deg, transparent 0, #000 ${MARQUEE_FADE}px, #000 calc(100% - ${MARQUEE_FADE}px), transparent 100%)`,
+            }
+          : undefined
+      }
+    >
+      <span ref={textRef} className="inline-block">
+        {text}
+      </span>
+    </span>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * 设备详情顶部的设备卡（老版本移动端设备详情页样式，详情页待后续设计更新）：
+ * 白底描边圆角 8、内边距 16；设备图标 28 + 设备名 H6 + 编号胶囊；设备标签；左标签右数值的信息行。
+ * 最后一行「负责工作组」对应 Web 详情页同名字段：标签旁 ⓘ（与 Web 同一图标、同一位置）提示可查看更多，
+ * 点整行从底部弹出面板，按 公司 / 区域 / 分公司 / 办事处 / PG / 工作组 列出完整组织链路（Web 端是 ⓘ 悬停浮层）。
+ * ------------------------------------------------------------------------- */
+
+export function MobileDeviceDetailCard({ device, language, edition }: { device: QueryDevice; language: MobileLang; edition: AppEdition }) {
   const t = deviceQueryCopy[language];
-  const EquipmentIcon = EQUIPMENT_ICON[device.equipment];
+  const [orgOpen, setOrgOpen] = useState(false);
+  const orgPath = device.project ? getWorkgroupPath(edition, device.project.workgroupId) : [];
+  const workgroupLabel = orgPath[orgPath.length - 1] ?? "";
+  const EquipmentIcon = device.group ? ElevatorGroupIcon : EQUIPMENT_ICON[device.equipment];
   const detailLabels = language === "cn"
     ? t.fields
     : { project: "Customer", address: "Street Address", contract: "Maintenance Contract", agreement: "24/7 Contract" };
@@ -143,6 +240,7 @@ export function MobileDeviceDetailCard({ device, language }: { device: QueryDevi
         <h2 className="m-0 flex min-w-0 items-center gap-3 text-body font-normal">
           <EquipmentIcon className="size-7 shrink-0 text-icon-primary" />
           <span className="min-w-0 truncate text-h6 font-medium text-primary-text">{device.name}</span>
+          {device.group && <GroupRoleTag role={device.group.role} language={language} />}
           <span className="shrink-0 rounded-md border border-stroke bg-secondarycontainer px-1.5 py-0.5 text-body font-medium text-primary-text tabular-nums">
             #{device.id}
           </span>
@@ -165,7 +263,62 @@ export function MobileDeviceDetailCard({ device, language }: { device: QueryDevi
             <dd className="m-0 min-w-0 flex-1 text-right text-primary-text">{row.value}</dd>
           </div>
         ))}
+        {orgPath.length > 0 && (
+          <div>
+            <dt className="sr-only">{t.orgTitle}</dt>
+            <dd className="m-0">
+              {/* 整行是一个按钮；左右各外扩 8px 留出按下反馈的底色，文字仍与上面各行对齐 */}
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                // 字段名已由上面的 sr-only <dt> 朗读，这里只读值和操作
+                aria-label={language === "cn" ? `${workgroupLabel}，查看完整组织链路` : `${workgroupLabel}, view full organization path`}
+                onClick={() => setOrgOpen(true)}
+                className="-mx-2 flex w-[calc(100%+16px)] cursor-pointer items-center gap-3 rounded-sm border-0 bg-transparent px-2 py-0 text-left text-body font-normal transition-colors [-webkit-tap-highlight-color:transparent] active:bg-container-active focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-base"
+              >
+                <span aria-hidden="true" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-secondary-text">
+                  {t.orgTitle}
+                  <InfoCircleIcon className="size-4 shrink-0 text-icon-inactive" />
+                </span>
+                <span aria-hidden="true" className="flex min-w-0 flex-1 text-primary-text">
+                  <AutoMarqueeText text={workgroupLabel} />
+                </span>
+              </button>
+            </dd>
+          </div>
+        )}
       </dl>
+
+      {orgPath.length > 0 && (
+        <Drawer
+          className="km-mobile-sheet"
+          visible={orgOpen}
+          placement="bottom"
+          size="auto"
+          header={<h2 className="m-0 text-h6 font-semibold text-primary-text">{t.orgTitle}</h2>}
+          closeBtn={<CloseMIcon className="size-6" />}
+          footer={false}
+          onClose={() => setOrgOpen(false)}
+        >
+          {/* 字段样式与「模块详情」面板（MobileLiveDataContent 的 ModuleDetailField）、设备档案的 FieldCard 一致：
+              灰底圆角 6、上标签 12/20 Medium、下数值 14/22 次要文字色，卡片间距 8。
+              只有「工作组」一级允许换行（面板就是为了看它的全文），其他级单行省略。 */}
+          <dl className="m-0 flex flex-col gap-2 pb-6">
+            {orgPath.map((value, index) => {
+              const isWorkgroup = index === orgPath.length - 1;
+              const label = t.orgLevels[index];
+              return (
+                <div key={index} className="flex min-w-0 flex-col gap-0.5 rounded-md bg-secondarycontainer px-3 py-1.5">
+                  <dt className="truncate text-foot12 font-medium text-primary-text" title={label}>{label}</dt>
+                  <dd className={cn("m-0 min-w-0 text-body text-secondary-text tabular-nums", isWorkgroup ? "[overflow-wrap:anywhere]" : "truncate")} title={value}>
+                    {value}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </Drawer>
+      )}
     </article>
   );
 }

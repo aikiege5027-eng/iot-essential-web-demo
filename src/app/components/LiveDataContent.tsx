@@ -95,7 +95,9 @@ const T = {
     runMeasurement: "Run Measurement",
     actualAccuracy: "Actual Accuracy",
     upward: "Moving up",
-    values: { normal: "Normal", closed: "Closed", opened: "Open", inZone: "In Zone", level: "Level" },
+    downward: "Moving down",
+    secondsAgoN: (n: number) => `${n} sec ago`,
+    values: { normal: "Normal", closed: "Closed", opened: "Open", inZone: "In Zone", outZone: "Out of Zone", level: "Level" },
     columns: {
       name: "Module Name",
       status: "Connection",
@@ -158,7 +160,9 @@ const T = {
     runMeasurement: "运行测量",
     actualAccuracy: "实际精度",
     upward: "上行",
-    values: { normal: "正常", closed: "已关门", opened: "已开门", inZone: "在门区", level: "水平" },
+    downward: "下行",
+    secondsAgoN: (n: number) => `${String(n).padStart(2, "0")}秒前`,
+    values: { normal: "正常", closed: "已关门", opened: "已开门", inZone: "在门区", outZone: "不在门区", level: "水平" },
     columns: {
       name: "模块名称",
       status: "连接状态",
@@ -186,6 +190,49 @@ const T = {
 type Copy = (typeof T)["en"];
 
 const TIMESTAMP = "2026-04-04 16:49:39";
+
+/**
+ * 组梯演示设备（模拟数据）的实时 / 运行数据按设备编号派生，同组各台数值不同，
+ * 在详情页点同组胶囊原地切换时能看出换了一台。其他设备保持原来的固定演示值。
+ */
+type LiveValues = {
+  floor: number;
+  up: boolean;
+  speed: string;
+  load: number;
+  carCall: number;
+  hallCall: number;
+  doorOpen: boolean;
+  inZone: boolean;
+  duration: number;
+  startFloor: number;
+  stopFloor: number;
+};
+function seeded(id: string, salt: number, modulo: number) {
+  let value = 2166136261 ^ salt;
+  for (const char of id) value = Math.imul(value ^ char.charCodeAt(0), 16777619);
+  value ^= value >>> 13;
+  return (value >>> 0) % modulo;
+}
+function deriveLiveValues(id: string): LiveValues {
+  const floor = 1 + seeded(id, 1, 18);
+  const startFloor = 1 + seeded(id, 2, 18);
+  const stopFloor = 1 + ((startFloor + 2 + seeded(id, 3, 14)) % 18);
+  return {
+    floor,
+    up: seeded(id, 4, 2) === 0,
+    speed: ["1m/s", "1.6m/s", "1.75m/s", "2m/s", "2.5m/s"][seeded(id, 5, 5)],
+    load: seeded(id, 6, 9) * 10,
+    carCall: 3 + seeded(id, 7, 55),
+    hallCall: 3 + seeded(id, 8, 55),
+    doorOpen: seeded(id, 9, 3) === 0,
+    inZone: seeded(id, 10, 4) !== 0,
+    duration: 12 + seeded(id, 11, 48),
+    startFloor,
+    stopFloor,
+  };
+}
+const floorLabel = (floor: number) => `${floor}F [${floor + 1}]`;
 
 // ─── 分区与数据格 ──────────────────────────────────────────────────────────────
 
@@ -223,32 +270,35 @@ function GroupDivider({ id, label }: { id: string; label: string }) {
 
 // ─── 各分区 ────────────────────────────────────────────────────────────────────
 
-function RealtimeDataSection({ t, nke, layout, sourceSwitch }: { t: Copy; nke: boolean; layout: NkeSensorLayout; /** 同时有云管家与 SML 数据时，卡片右上角的「云管家 / SML」切换 */ sourceSwitch?: ReactNode }) {
+function RealtimeDataSection({ t, nke, layout, sourceSwitch, values }: { t: Copy; nke: boolean; layout: NkeSensorLayout; /** 同时有云管家与 SML 数据时，卡片右上角的「云管家 / SML」切换 */ sourceSwitch?: ReactNode; /** 组梯演示设备的派生数值；不传为固定演示值 */ values?: LiveValues }) {
+  const up = values ? values.up : true;
   const currentFloor: MetricCardMetric = {
     id: "current-floor",
     label: t.currentFloor,
-    value: "1F [5]",
+    value: values ? floorLabel(values.floor) : "1F [5]",
     icon: LayersIcon,
     trailing: (
-      <span role="img" aria-label={t.upward} className="inline-flex">
-        <ArrowUpIcon className="size-[22px]" />
+      <span role="img" aria-label={up ? t.upward : t.downward} className="inline-flex">
+        <ArrowUpIcon className={`size-[22px]${up ? "" : " rotate-180"}`} />
       </span>
     ),
   };
-  const runSpeed: MetricCardMetric = { id: "run-speed", label: t.runSpeed, value: "2m/s", icon: DashboardIcon };
+  const runSpeed: MetricCardMetric = { id: "run-speed", label: t.runSpeed, value: values?.speed ?? "2m/s", icon: DashboardIcon };
   const serviceMode: MetricCardMetric = { id: "service-mode", label: t.serviceMode, value: t.values.normal, icon: CheckRectangleIcon };
-  const doorZone: MetricCardMetric = { id: "door-zone", label: t.doorZoneStat, value: t.values.inZone, icon: WarningTriangleIcon };
+  const doorZone: MetricCardMetric = { id: "door-zone", label: t.doorZoneStat, value: values && !values.inZone ? t.values.outZone : t.values.inZone, icon: WarningTriangleIcon };
   // 非 NKE 设备：Figma 5532:19503 固定 8 项、4 格一行
   if (!nke) {
     const metrics: MetricCardMetric[] = [
       currentFloor,
       serviceMode,
-      { id: "car-door", label: t.doorStat, value: t.values.closed, icon: ElevatorDoorClosedIcon },
+      values?.doorOpen
+        ? { id: "car-door", label: t.doorStat, value: t.values.opened, icon: ElevatorDoorOpenIcon }
+        : { id: "car-door", label: t.doorStat, value: t.values.closed, icon: ElevatorDoorClosedIcon },
       doorZone,
       runSpeed,
-      { id: "live-load", label: t.liveLoad, value: "00%", icon: ElevatorPassengerIcon },
-      { id: "last-car-call", label: t.lastCarCall, value: t.secondsAgo, icon: UserTalkIcon },
-      { id: "last-hall-call", label: t.lastHallCall, value: t.secondsAgo, icon: CallIcon },
+      { id: "live-load", label: t.liveLoad, value: values ? `${String(values.load).padStart(2, "0")}%` : "00%", icon: ElevatorPassengerIcon },
+      { id: "last-car-call", label: t.lastCarCall, value: values ? t.secondsAgoN(values.carCall) : t.secondsAgo, icon: UserTalkIcon },
+      { id: "last-hall-call", label: t.lastHallCall, value: values ? t.secondsAgoN(values.hallCall) : t.secondsAgo, icon: CallIcon },
     ];
     return (
       <LiveSection id="live-realtime-title" title={t.realtimeData} timestamp={TIMESTAMP} extra={sourceSwitch}>
@@ -329,11 +379,11 @@ function SensorDataSection({ t, layout }: { t: Copy; layout: NkeSensorLayout }) 
 }
 
 /** `laser`：加装激光平层传感器的 NKE 设备，运行数据里用分割线另起一组「平层精度」。 */
-function OperationDataSection({ t, laser }: { t: Copy; laser: boolean }) {
+function OperationDataSection({ t, laser, values }: { t: Copy; laser: boolean; values?: LiveValues }) {
   const metrics: MetricCardMetric[] = [
-    { id: "run-duration", label: t.runDuration, value: "30s", icon: ClockIcon },
-    { id: "start-floor", label: t.startFloor, value: "1F [2]", icon: LayersIcon },
-    { id: "stop-floor", label: t.stopFloor, value: "11F [12]", icon: LayersIcon },
+    { id: "run-duration", label: t.runDuration, value: values ? `${values.duration}s` : "30s", icon: ClockIcon },
+    { id: "start-floor", label: t.startFloor, value: values ? floorLabel(values.startFloor) : "1F [2]", icon: LayersIcon },
+    { id: "stop-floor", label: t.stopFloor, value: values ? floorLabel(values.stopFloor) : "11F [12]", icon: LayersIcon },
     { id: "service-mode", label: t.serviceMode, value: t.values.normal, icon: CheckRectangleIcon },
   ];
   return (
@@ -539,8 +589,9 @@ function ModuleInfoSection({ t, groups = DEFAULT_MODULE_GROUPS }: { t: Copy; gro
 // ─── 导出 ──────────────────────────────────────────────────────────────────────
 
 /** `device` 不传时按 NKE、传感器全装展示（与改造前一致）。 */
-export function LiveDataContent({ language, device }: { language: Language; device?: Pick<QueryDevice, "id" | "controller"> }) {
+export function LiveDataContent({ language, device }: { language: Language; device?: Pick<QueryDevice, "id" | "controller" | "group"> }) {
   const t = T[language];
+  const values = device?.group ? deriveLiveValues(device.id) : undefined;
   const nke = device ? isNkeDevice(device) : true;
   const layout: NkeSensorLayout = device ? getNkeSensorLayout(device) : { doors: 2, machine: true };
   // 设备注册里的设备（31031001 / 00000001 / 00000000）：模块信息与注册页一致（云管家模块 + SML 模块平铺）；
@@ -561,9 +612,9 @@ export function LiveDataContent({ language, device }: { language: Language; devi
   return (
     <div className="flex w-full flex-col gap-4">
       {/* 云管家与 SML 的实时数据字段相同（与注册页一致）；切换时按来源重新渲染 */}
-      <RealtimeDataSection key={source} t={t} nke={nke} layout={layout} sourceSwitch={sourceSwitch} />
+      <RealtimeDataSection key={source} t={t} nke={nke} layout={layout} sourceSwitch={sourceSwitch} values={values} />
       {nke && <SensorDataSection t={t} layout={layout} />}
-      <OperationDataSection t={t} laser={laser} />
+      <OperationDataSection t={t} laser={laser} values={values} />
       <ModuleInfoSection t={t} groups={groups} />
     </div>
   );

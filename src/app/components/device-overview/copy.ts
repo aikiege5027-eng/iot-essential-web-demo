@@ -188,6 +188,7 @@ export const deviceCopy = {
     collapseFilter: "收起筛选",
     filters: {
       kind: "设备类型",
+      group: "组梯",
       controller: "控制器类型",
       claim: "认领状态",
       schedule: "编排状态",
@@ -203,6 +204,8 @@ export const deviceCopy = {
     options: {
       elevator: "直梯",
       escalator: "扶梯",
+      groupYes: "是",
+      groupNo: "否",
       claimed: "已认领",
       unclaimed: "未认领",
       scheduled: "已编排",
@@ -261,6 +264,7 @@ export const deviceCopy = {
     collapseFilter: "Hide filters",
     filters: {
       kind: "Device type",
+      group: "Group elevator",
       controller: "Controller type",
       claim: "Claim status",
       schedule: "Schedule status",
@@ -276,6 +280,8 @@ export const deviceCopy = {
     options: {
       elevator: "Elevator",
       escalator: "Escalator",
+      groupYes: "Yes",
+      groupNo: "No",
       claimed: "Claimed",
       unclaimed: "Unclaimed",
       scheduled: "Scheduled",

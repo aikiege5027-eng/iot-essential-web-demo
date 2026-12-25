@@ -244,7 +244,7 @@ export default function IoTMobileApp({
           />
 
           <div className="mx-4 mt-4">
-            <MobileDeviceDetailCard device={device} language={language} />
+            <MobileDeviceDetailCard device={device} language={language} edition={edition} />
           </div>
 
           <div className="mx-4 mt-4">

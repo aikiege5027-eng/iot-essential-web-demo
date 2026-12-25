@@ -144,8 +144,8 @@ export function FloorDetails({ language, floors, editingLabels, onLabelChange }:
         <li key={index} className="flex flex-col gap-1.5">
           {index > 0 && <div aria-hidden="true" className="h-0 border-t border-dashed border-stroke" />}
           <div className="flex items-center justify-between">
-            <span className="flex w-[85px] items-center gap-1">
-              {index + 1}{t.floorSuffix}
+            <span className="grid w-[85px] shrink-0 grid-cols-[28px_16px] items-center gap-1">
+              <span>{index + 1}{t.floorSuffix}</span>
               {floor.base && <RegistrationCheckCircleIcon role="img" aria-label={t.baseFloor} className="size-4 text-icon-inactive" />}
             </span>
             {editingLabels

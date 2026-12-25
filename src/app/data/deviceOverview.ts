@@ -25,6 +25,11 @@ export type OverviewDevice = {
   projectId: string;
   kind: DeviceKind;
   controller: ControllerType;
+  /**
+   * 组梯（并联 / 群控：一个 DTU 控制两个控制器，或一个 KCESC 控制多个 CPUc）。同一组的设备 group.id 相同，
+   * 组内只有一台主梯（role = "main"），其余为副梯。不是组梯的设备没有这个字段。
+   */
+  group?: { id: string; role: "main" | "sub" };
   claimed: boolean;
   scheduled: boolean;
   /** 云管家设备 */
@@ -239,8 +244,82 @@ function buildDataset(edition: AppEdition): OverviewDataset {
     }
   }
 
+  // 演示组梯（模拟数据）：挂在第一个工作组下，与设备查询里的组梯是同一批设备
+  const groupWorkgroup = leaves[0]?.id ?? "";
+  for (const spec of GROUP_DEMO_SPECS) {
+    projects.push({ ...spec.project, workgroupId: groupWorkgroup });
+    spec.members.forEach(({ id, name, offline }, index) => {
+      const online = !offline;
+      devices.push({
+        id,
+        name,
+        stewardCode: online ? `YGJ${id}` : null,
+        projectId: spec.project.id,
+        kind: "elevator",
+        controller: "LCE",
+        group: { id: spec.groupId, role: index === 0 ? "main" : "sub" },
+        claimed: true,
+        scheduled: true,
+        steward: online,
+        status: online ? "online" : "unregistered",
+        offlineDays: 0,
+        isnDispatch: null,
+        ownership: null,
+        contractValid: true,
+        contractType: "LIS",
+        contractExpiring: false,
+        agreement: online,
+      });
+    });
+  }
+
   return { org, projects, devices };
 }
+
+/**
+ * 演示用的组梯（模拟数据，等真实组梯数据接入后删除）。设备总览与设备查询共用这一份。三套，覆盖并联与群控的常见台数：
+ *   · 组梯演示大厦（4 台群控）：L1 主 80000001；L2 / L3 / L4 副 80000002–80000004
+ *   · 并联演示公寓（2 台并联）：A1 主 80000011；A2 副 80000012
+ *   · 群控演示中心（6 台群控）：E1 主 80000021；E2–E6 副 80000022–80000026
+ * 每组第一台为主梯；offline 为 true 的设备按「未注册」展示。
+ */
+export type GroupDemoSpec = {
+  groupId: string;
+  project: Omit<OverviewProject, "workgroupId">;
+  members: { id: string; name: string; offline?: boolean }[];
+};
+export const GROUP_DEMO_SPECS: GroupDemoSpec[] = [
+  {
+    groupId: "group-demo-80000001",
+    project: { id: "group-demo", name: "组梯演示大厦", code: "310020250080", address: "福州市鼓楼区湖东路100号" },
+    members: [
+      { id: "80000001", name: "L1" },
+      { id: "80000002", name: "L2" },
+      { id: "80000003", name: "L3", offline: true },
+      { id: "80000004", name: "L4" },
+    ],
+  },
+  {
+    groupId: "group-demo-80000011",
+    project: { id: "group-demo-duplex", name: "并联演示公寓", code: "310020250081", address: "福州市台江区江滨中大道18号" },
+    members: [
+      { id: "80000011", name: "A1" },
+      { id: "80000012", name: "A2" },
+    ],
+  },
+  {
+    groupId: "group-demo-80000021",
+    project: { id: "group-demo-large", name: "群控演示中心", code: "310020250082", address: "福州市仓山区浦上大道208号" },
+    members: [
+      { id: "80000021", name: "E1" },
+      { id: "80000022", name: "E2" },
+      { id: "80000023", name: "E3" },
+      { id: "80000024", name: "E4", offline: true },
+      { id: "80000025", name: "E5" },
+      { id: "80000026", name: "E6" },
+    ],
+  },
+];
 
 const cache = new Map<AppEdition, OverviewDataset>();
 
@@ -432,6 +511,7 @@ export function buildTrend(registrationRate: number, onlineRate: number, today =
 
 export type DeviceFilterKey =
   | "kind"
+  | "group"
   | "controller"
   | "claim"
   | "schedule"
@@ -449,6 +529,7 @@ export type DeviceFilters = Record<DeviceFilterKey, string[]>;
 
 export const EMPTY_DEVICE_FILTERS: DeviceFilters = {
   kind: [],
+  group: [],
   controller: [],
   claim: [],
   schedule: [],
@@ -473,6 +554,8 @@ export function matchesDeviceFilters(device: OverviewDevice, filters: DeviceFilt
   const bool = (actual: boolean | null) => (value: string) => (value === "yes" ? actual === true : actual === false);
 
   if (!anyOf(filters.kind, (value) => device.kind === value)) return false;
+  // 组梯：是 = 属于某个组梯（主梯或副梯），否 = 单梯
+  if (!anyOf(filters.group, bool(Boolean(device.group)))) return false;
   if (!anyOf(filters.controller, (value) => device.controller === value)) return false;
   if (!anyOf(filters.claim, bool(device.claimed))) return false;
   if (!anyOf(filters.schedule, bool(device.scheduled))) return false;

@@ -3,11 +3,12 @@ import { Button, Checkbox, Drawer, Input, Select } from "tdesign-react";
 import emptyIllustration from "../../../imports/MainContent/a61db6f0d80700688e3c9c49f1c3d1437e8f0bd9.png";
 import type { AppEdition } from "../../data/accounts";
 import { EMPTY_DEVICE_FILTERS, type DeviceFilterKey, type DeviceFilters } from "../../data/deviceOverview";
-import { getQueryDevice, loadRecentDeviceIds, pushRecentDeviceId, searchDevices, type QueryDevice } from "../../data/deviceQuery";
+import { getQueryDevice, groupRecentDevices, loadRecentDeviceIds, pushRecentDeviceId, searchDevices, type QueryDevice } from "../../data/deviceQuery";
 import { deviceCopy, overviewCopy } from "../device-overview/copy";
 import { filterOptions, getFilterOrder } from "../device-overview/DeviceFilterView";
 import { LabelledControl } from "../device-overview/shared";
 import { deviceQueryCopy } from "../device-query/copy";
+import { GroupChildItem, GroupChildren } from "../device-query/GroupElevator";
 import { ImageWithFallback } from "../figma/ImageWithFallback";
 import { CloseMIcon, MobileFilterIcon, MobileSearchIcon } from "../icons/mobile-icons";
 import { MobileDeviceCard } from "./MobileDeviceCard";
@@ -64,6 +65,16 @@ export function MobileDeviceQuery({
     [edition, recentIds],
   );
   const list = applied ? results : recent;
+  // 最近查看里的组梯：同组合并成一张主梯卡片，默认折叠；展开后副梯挂在主梯下面（与 Web 端一致）
+  const recentItems = useMemo(() => groupRecentDevices(edition, recent), [edition, recent]);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  const toggleGroup = (groupId: string) =>
+    setExpandedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
   // 筛选按钮反映已提交的查询，而不是抽屉中尚未应用的草稿。
   const hasAppliedFilters = Boolean(applied && hasAnyFilter(applied.filters, getFilterOrder(edition)));
 
@@ -141,18 +152,43 @@ export function MobileDeviceQuery({
           </div>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-3 px-4 pb-4">
-            {list.slice(0, visibleCount).map((device) => (
-              <li key={device.id}>
-                <MobileDeviceCard device={device} language={language} showModules={Boolean(applied)} onOpen={() => openDevice(device)} />
-              </li>
-            ))}
+            {applied
+              ? list.slice(0, visibleCount).map((device) => (
+                  <li key={device.id}>
+                    <MobileDeviceCard device={device} language={language} showModules onOpen={() => openDevice(device)} />
+                  </li>
+                ))
+              : recentItems.slice(0, visibleCount).map(({ device, members }) => {
+                  const groupId = device.group?.id;
+                  const expanded = Boolean(groupId && expandedGroups.has(groupId));
+                  const childrenId = `mobile-device-query-group-${device.id}`;
+                  return (
+                    <li key={device.id}>
+                      <MobileDeviceCard
+                        device={device}
+                        language={language}
+                        onOpen={() => openDevice(device)}
+                        groupMembers={groupId && members.length > 0 ? { members, expanded, controlsId: childrenId, onToggle: () => toggleGroup(groupId) } : undefined}
+                      />
+                      {expanded && (
+                        <GroupChildren id={childrenId} compact>
+                          {members.map((member) => (
+                            <GroupChildItem key={member.id} compact>
+                              <MobileDeviceCard device={member} language={language} nested onOpen={() => openDevice(member)} />
+                            </GroupChildItem>
+                          ))}
+                        </GroupChildren>
+                      )}
+                    </li>
+                  );
+                })}
           </ul>
         )}
         {/* 与 Web 端每页 10 条一致，移动端改为「加载更多」逐批追加，避免一次渲染数百张卡片 */}
-        {list.length > visibleCount && (
+        {(applied ? list.length : recentItems.length) > visibleCount && (
           <div className="px-4 pb-4">
             <Button theme="default" variant="outline" size="large" block onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}>
-              {t.loadMore(list.length - visibleCount)}
+              {t.loadMore((applied ? list.length : recentItems.length) - visibleCount)}
             </Button>
           </div>
         )}
@@ -203,7 +239,7 @@ function FilterSheet({
   onChange: (next: DeviceFilters) => void;
   options: Record<DeviceFilterKey, { label: string; value: string }[]>;
   labels: Record<DeviceFilterKey, string>;
-  /** 展示哪些筛选条件、按什么顺序（仟帆 4 个，通力 12 个） */
+  /** 展示哪些筛选条件、按什么顺序（仟帆 5 个，通力 13 个） */
   order: DeviceFilterKey[];
   onClose: () => void;
   onReset: () => void;

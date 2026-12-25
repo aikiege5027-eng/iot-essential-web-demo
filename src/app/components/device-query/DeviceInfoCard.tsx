@@ -1,16 +1,17 @@
 import type { AppEdition } from "../../data/accounts";
-import type { QueryDevice } from "../../data/deviceQuery";
+import { getGroupMembers, type QueryDevice } from "../../data/deviceQuery";
 import { getWorkgroupPath } from "../../data/deviceOverview";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Tooltip } from "tdesign-react";
 import { EscalatorIcon, WalkwayIcon } from "../icons/device-detail-icons";
-import { ElevatorIcon, NodeIcon } from "../icons/device-icons";
+import { ElevatorGroupIcon, ElevatorIcon, NodeIcon } from "../icons/device-icons";
 import { StatusLabel } from "../StatusLabel";
 // 这里不用 cn()：tailwind-merge 会把自定义字号类 text-foot12 / text-body 当成颜色类，与 text-brand 等冲突后丢掉
 import cn from "clsx";
 import { deviceQueryCopy, type Language } from "./copy";
 import { InfoCircleIcon } from "../icons/info-circle";
 import { LifecycleTag, RegistrationSourceTag, ServiceTag, SimStatusTag, StewardStatusTag } from "./DeviceTags";
+import { GroupIdChip, GroupMembersRow, GroupSiblingsRow } from "./GroupElevator";
 
 /**
  * 设备信息卡（Figma IOT Delivery 组件「Component 08 - 搜索项目卡片」8602:34833）。
@@ -208,10 +209,19 @@ export function DeviceInfoCard({
   edition,
   showModules = false,
   onOpen,
+  groupMembers,
+  highlighted = false,
+  onOpenGroupDevice,
 }: {
   device: QueryDevice;
   language: Language;
   variant?: "list" | "detail";
+  /** 最近查看里组梯折叠成主梯卡片时传入：卡片底部显示「同组梯」信息行与展开开关 */
+  groupMembers?: { members: QueryDevice[]; expanded: boolean; controlsId: string; onToggle: () => void };
+  /** 关键字搜索命中的副梯：组梯自动展开后，用品牌色描边标出当前搜索的那一台 */
+  highlighted?: boolean;
+  /** 详情页：点同组其他设备的胶囊，切到那台设备的详情 */
+  onOpenGroupDevice?: (device: QueryDevice) => void;
   /** 仟帆的卡片（列表与详情页顶部）：去掉保养合同 / 云管家协议、24/7 与注册平台标签，增加所属租户；不传则保持通力的完整展示 */
   edition?: AppEdition;
   showModules?: boolean;
@@ -222,14 +232,20 @@ export function DeviceInfoCard({
   const isDetail = variant === "detail";
   // 仟帆：列表卡片与详情页顶部卡片内容一致（字段：所属项目 / 项目地址 / 所属租户；标签：云管家状态 / 物联卡 / 已禁用·已删除）
   const isQianfanList = edition === "qianfan";
-  const EquipmentIcon = EQUIPMENT_ICON[device.equipment];
+  // 详情页底部的同组其他设备（主梯在前，不含自己）
+  const groupSiblings = isDetail && device.group ? getGroupMembers(edition ?? "iot", device).filter((item) => item.id !== device.id) : [];
+  // 组梯（并联 / 群控）用 elevator-group 图标代替单梯图标
+  const EquipmentIcon = device.group ? ElevatorGroupIcon : EQUIPMENT_ICON[device.equipment];
   // 详情页：设备所属的完整组织链路（公司-区域-分公司-办事处-PG-工作组），在「负责工作组」字段的 ⓘ 里悬停查看
-  const orgPath = isDetail && device.project ? getWorkgroupPath(edition ?? "iot", device.project.workgroupId) : [];
+  // 列表卡片（最近查看 / 搜索结果）也显示「负责工作组」，但只显示值：不带 ⓘ 和组织链路，卡片本身可点进详情查看完整链路
+  const orgPath = device.project ? getWorkgroupPath(edition ?? "iot", device.project.workgroupId) : [];
   const showWorkgroup = orgPath.length > 0;
   // 工作组节点 label 形如「KCCJ0021 孙一鸣/周文斌/吴志刚」：编号 + 成员姓名一起显示，固定宽度内横向滚动看全文
   const workgroupLabel = orgPath[orgPath.length - 1] ?? "";
-  // 详情页信息行的「负责工作组」字段，标签旁 ⓘ 悬停看完整组织链路
-  const workgroupField = (
+  // 详情页信息行的「负责工作组」字段，标签旁 ⓘ 悬停看完整组织链路；列表卡片与其他字段同样式，单行省略
+  const workgroupField = !isDetail ? (
+    <Field label={t.orgTitle} value={workgroupLabel} />
+  ) : (
     <div className="flex min-w-0 flex-1 flex-col">
       <dt className="flex items-center gap-1 text-foot12 text-secondary-text">
         {t.orgTitle}
@@ -248,19 +264,29 @@ export function DeviceInfoCard({
       <EquipmentIcon className="size-7 shrink-0 text-icon-primary" />
       {/* 项目面板（详情页）标题 18/26，列表卡片 16/24 */}
       <span className={cn("truncate font-medium text-primary-text", isDetail ? "text-h6" : "text-h7")}>{device.name}</span>
-      <span className="shrink-0 rounded-md border border-stroke bg-container px-1.5 py-0.5 text-body font-medium text-primary-text tabular-nums">
-        {/* 详情页编号前不带「#」；列表卡片保持 #编号 */}
-        {isDetail ? device.id : `#${device.id}`}
-      </span>
+      {device.group ? (
+        // 组梯（列表卡片与详情页一致）：「主 / 副」放进编号胶囊，「主 | 80000001」，编号前不带「#」
+        <GroupIdChip device={device} language={language} />
+      ) : (
+        <span className="shrink-0 rounded-md border border-stroke bg-container px-1.5 py-0.5 text-body font-medium text-primary-text tabular-nums">
+          {/* 详情页编号前不带「#」；列表卡片保持 #编号 */}
+          {isDetail ? device.id : `#${device.id}`}
+        </span>
+      )}
     </>
   );
 
   return (
     <article
+      data-search-hit={highlighted || undefined}
       className={cn(
         "relative flex flex-col",
+        // 与输入框 / 选择框的激活态一致：1px 品牌色描边（内侧，不占布局）+ 外侧 2px brand-color-focus 光晕
+        highlighted && "shadow-[inset_0_0_0_1px_var(--brand-color),0_0_0_2px_var(--brand-color-focus)]",
         // 列表：灰底卡片（8602:34833）；详情：白底描边项目面板（5532:18192，px 29 / py 17 / gap 24）
-        isDetail ? "gap-6 rounded-lg border border-stroke bg-container px-[29px] py-[17px]" : "gap-4 rounded-md bg-secondarycontainer px-5 py-[15px]",
+        isDetail
+          ? "gap-6 rounded-lg border border-stroke bg-container px-[29px] py-[17px]"
+          : "gap-4 rounded-md bg-secondarycontainer px-5 py-[15px]",
         // 焦点环只在键盘聚焦时出现（:focus-visible），鼠标点击不显示；hover 底色为默认灰与 hover 灰按 8:2 混合（约 #f1f3f6）
         clickable &&
           "transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-focus hover:bg-[color-mix(in_srgb,var(--bg-color-secondarycontainer),var(--bg-color-secondarycontainer-hover)_20%)]",
@@ -331,6 +357,21 @@ export function DeviceInfoCard({
       </dl>
 
       {showModules && device.modules.length > 0 && <ModuleList device={device} language={language} />}
+
+      {/* 详情页：同组其他设备，可点击切换详情 */}
+      {isDetail && groupSiblings.length > 0 && onOpenGroupDevice && (
+        <GroupSiblingsRow siblings={groupSiblings} language={language} onOpen={onOpenGroupDevice} />
+      )}
+
+      {groupMembers && groupMembers.members.length > 0 && (
+        <GroupMembersRow
+          members={groupMembers.members}
+          language={language}
+          expanded={groupMembers.expanded}
+          controlsId={groupMembers.controlsId}
+          onToggle={groupMembers.onToggle}
+        />
+      )}
     </article>
   );
 }

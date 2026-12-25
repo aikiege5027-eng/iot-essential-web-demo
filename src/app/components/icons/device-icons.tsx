@@ -9,6 +9,21 @@ type IconProps = SVGProps<SVGSVGElement>;
 
 const base = { "aria-hidden": true, focusable: false, fill: "none", xmlns: "http://www.w3.org/2000/svg" } as const;
 
+/**
+ * `elevator-group`（Design Token China 图标库 612:978，16×16）：组梯（并联 / 群控）设备卡片标题前的图标，替代单梯的 `elevator`。
+ * 原稿填充 #141414，这里改为 currentColor。
+ */
+export function ElevatorGroupIcon(props: IconProps) {
+  return (
+    <svg {...base} viewBox="0 0 16 16" {...props}>
+      <path
+        fill="currentColor"
+        d="M10.0421 2.5H7.10977L4.17745 2.5V6.54167V11.5H5.15489V8.54167V4.5C5.15489 3.94771 5.59251 3.5 6.13233 3.5H8.57593H9.06465H9.55337H10.0421V2.5ZM6.13233 4.5V8.54167V13.5H8.57593L8.57593 4.5L6.13233 4.5ZM11.997 13.5V4.5H9.55337L9.55337 13.5H11.997ZM5.15489 12.5H4.17745C3.63763 12.5 3.20001 12.0523 3.20001 11.5V6.54167V2.5C3.20001 1.94771 3.63763 1.5 4.17745 1.5H7.10977H10.0421C10.5819 1.5 11.0195 1.94772 11.0195 2.5V3.5H11.997C12.5368 3.5 12.9744 3.94772 12.9744 4.5V13.5C12.9744 14.0523 12.5368 14.5 11.997 14.5H6.13233C5.59251 14.5 5.15489 14.0523 5.15489 13.5V12.5Z"
+      />
+    </svg>
+  );
+}
+
 /** `elevator`，28×28（设备卡片标题前的设备类型图标）。 */
 export function ElevatorIcon(props: IconProps) {
   return (

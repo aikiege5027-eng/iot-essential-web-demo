@@ -13,6 +13,7 @@ const NAV_HEIGHT = 56;
 
 export function StickyTabBar({ children }: { children: ReactNode }) {
   const sentinel = useRef<HTMLDivElement>(null);
+  const tabBar = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
   // 嵌入 Web 卡片时没有顶部导航：以卡片内的滚动容器为参照，吸附在其顶部（top 0）。
   const { embedded, scrollRoot } = useMobileEmbed();
@@ -29,10 +30,40 @@ export function StickyTabBar({ children }: { children: ReactNode }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, [root, offset]);
+
+  // TDesign 在初次渲染时按页内 16px 缩进的宽度计算指示条；吸顶后容器扩展至全屏，
+  // 需按当前激活项重新计算，否则等宽页签的蓝条会保留旧宽度并向左偏移。
+  useEffect(() => {
+    const container = tabBar.current;
+    if (!container) return;
+    let frame = 0;
+    const alignIndicator = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const active = container.querySelector<HTMLElement>(".t-tabs__nav-item.t-is-active");
+        const indicator = container.querySelector<HTMLElement>(".t-tabs__bar");
+        if (!active || !indicator) return;
+        const activeRect = active.getBoundingClientRect();
+        const indicatorRect = indicator.getBoundingClientRect();
+        const transform = window.getComputedStyle(indicator).transform;
+        const matrix = transform === "none" ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(transform);
+        const indicatorOrigin = indicatorRect.left - matrix.m41;
+        indicator.style.width = `${activeRect.width}px`;
+        indicator.style.transform = `translateX(${activeRect.left - indicatorOrigin}px)`;
+      });
+    };
+    const resizeObserver = new ResizeObserver(alignIndicator);
+    resizeObserver.observe(container);
+    alignIndicator();
+    return () => {
+      window.cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+    };
+  }, [stuck]);
   return (
     <>
       <div ref={sentinel} aria-hidden="true" className="h-4" />
-      <div className="km-sticky-tabs" data-stuck={stuck} style={embedded ? { top: 0 } : undefined}>{children}</div>
+      <div ref={tabBar} className="km-sticky-tabs" data-stuck={stuck} style={embedded ? { top: 0 } : undefined}>{children}</div>
     </>
   );
 }

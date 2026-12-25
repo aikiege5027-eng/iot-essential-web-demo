@@ -433,6 +433,7 @@ function DataTable<Row>({
   tableCaption,
   minTableWidth = 880,
   compactCells = false,
+  getRowClassName,
 }: Pick<
   IoTListPageTemplateProps<Row>,
   | "columns"
@@ -450,6 +451,7 @@ function DataTable<Row>({
   | "tableCaption"
   | "minTableWidth"
   | "compactCells"
+  | "getRowClassName"
 >) {
   const tableRef = useRef<PrimaryTableRef>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -586,6 +588,7 @@ function DataTable<Row>({
         columns={fittedColumns}
         data={loading && loadingMode === "replace" ? [] : tableRows}
         rowKey="__iotKey"
+        rowClassName={getRowClassName ? ({ row }) => getRowClassName(row.value, row.__iotIndex) ?? "" : undefined}
         size="medium"
         tableLayout="fixed"
         hover
@@ -662,6 +665,7 @@ export function IoTListPageTemplate<Row>({
   tableCaption,
   minTableWidth,
   compactCells,
+  getRowClassName,
   embeddedFooter,
   embeddedFilterToggle,
   beforeTable,
@@ -757,6 +761,7 @@ export function IoTListPageTemplate<Row>({
           tableCaption={tableCaption}
           minTableWidth={minTableWidth}
           compactCells={compactCells}
+          getRowClassName={getRowClassName}
         />
         )}
         <PagePagination pagination={pagination} />

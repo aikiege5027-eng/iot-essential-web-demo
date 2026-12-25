@@ -141,6 +141,8 @@ export interface IoTListPageTemplateProps<Row> {
    * 仅用于列数较多、1440 视口放不下的表（如仟帆用户管理的 9 列）；默认关闭，保持模板的 24px 规范。
    */
   compactCells?: boolean;
+  /** 按行追加 class（例如嵌套表里的子行换底色）；传给 TDesign Table 的 rowClassName */
+  getRowClassName?: (row: Row, index: number) => string | undefined;
   /** embedded 模式：筛选面板下方、与搜索区同组的补充选项，例如「只搜索云管家设备」复选框。 */
   embeddedFooter?: ReactNode;
   /**

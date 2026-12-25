@@ -1642,6 +1642,10 @@ html.km-overlay-scroll::-webkit-scrollbar {
 .km-sticky-tabs[data-stuck="true"] .device-detail-tabs.t-tabs {
   border-radius: 0;
 }
+/* 吸顶扩宽时指示条同步重算，避免 TDesign 从旧的页内宽度做过渡而短暂左移。 */
+.km-sticky-tabs[data-stuck="true"] .device-detail-tabs .t-tabs__bar {
+  transition: none;
+}
 /* 连接过程的加载环（IOT Delivery 12362:76331 loading-blue）：品牌色渐变尾巴，粗细由 --ring-width 决定。 */
 .km-loading-ring {
   display: inline-block;

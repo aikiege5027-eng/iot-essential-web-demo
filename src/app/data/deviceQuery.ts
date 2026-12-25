@@ -1,6 +1,7 @@
 import type { AppEdition } from "./accounts";
 import {
   buildTenantLookup,
+  GROUP_DEMO_SPECS,
   getOverviewDataset,
   matchesDeviceFilters,
   type DeviceFilters,
@@ -52,6 +53,7 @@ export type QueryDevice = OverviewDevice & {
   /** 物联卡；null 表示未安装。dbm 为 null 表示无信号（显示「--」） */
   sim: { carrier: Carrier; level: SignalLevel; dbm: number | null } | null;
   modules: DeviceModule[];
+  // 组梯字段 group 定义在 OverviewDevice 上（设备筛选也要用）
 };
 
 /**
@@ -326,6 +328,92 @@ export function getRegistrationDeviceData(id: string): { cloud: CloudModule[] | 
   }
   return null;
 }
+// 演示组梯的规格（GROUP_DEMO_SPECS）定义在 deviceOverview.ts，设备总览与设备查询共用；这里补齐设备查询卡片需要的字段
+function createGroupDemoDevices(workgroupId: string): QueryDevice[] {
+  return GROUP_DEMO_SPECS.flatMap(({ groupId, project: projectSeed, members }) => {
+    const project: OverviewProject = { ...projectSeed, workgroupId };
+    return members.map(({ id, name, offline }, index) => {
+      const online = !offline;
+      const base = createNewSmlDevice(workgroupId, `KM5226892${id}`);
+      return {
+        ...base,
+        id,
+        name,
+        project,
+        projectId: project.id,
+        steward: online,
+        status: online ? "online" : "unregistered",
+        stewardCode: online ? `YGJ${id}` : null,
+        agreement: online,
+        group: { id: groupId, role: index === 0 ? "main" : "sub" },
+      } satisfies QueryDevice;
+    });
+  });
+}
+
+/** 同组的全部设备：主梯在前，副梯按原顺序；不是组梯时返回空数组。 */
+export function getGroupMembers(edition: AppEdition, device: QueryDevice): QueryDevice[] {
+  const group = device.group;
+  if (!group) return [];
+  const members = getQueryDataset(edition).devices.filter((item) => item.group?.id === group.id);
+  return [...members.filter((item) => item.group?.role === "main"), ...members.filter((item) => item.group?.role !== "main")];
+}
+
+/**
+ * 最近查看列表按组梯合并：同一组只出现一次（位置取组内最先出现的那台），以主梯为代表，其余成员挂在下面。
+ * 单梯原样保留。
+ */
+export function groupRecentDevices(edition: AppEdition, devices: QueryDevice[]): { device: QueryDevice; members: QueryDevice[] }[] {
+  const seen = new Set<string>();
+  const items: { device: QueryDevice; members: QueryDevice[] }[] = [];
+  for (const device of devices) {
+    if (!device.group) {
+      items.push({ device, members: [] });
+      continue;
+    }
+    if (seen.has(device.group.id)) continue;
+    seen.add(device.group.id);
+    const [main, ...subs] = getGroupMembers(edition, device);
+    items.push({ device: main ?? device, members: subs });
+  }
+  return items;
+}
+
+/**
+ * 搜索结果按组梯合并：同一组只出现一张主梯卡片（即使主梯本身没命中），副梯挂在下面；单梯原样保留。
+ * hits：本组里被搜索命中的设备编号。
+ * autoExpand：用关键字搜索、命中了副梯但没命中主梯时为 true —— 默认展开这一组，并把焦点落在命中的副梯上。
+ * 只用筛选条件（没有关键字），或关键字同时命中了主梯（例如搜项目名，整组都命中）时保持折叠。
+ */
+export function groupSearchResults(
+  edition: AppEdition,
+  devices: QueryDevice[],
+  keyword: string,
+): { device: QueryDevice; members: QueryDevice[]; hits: Set<string>; autoExpand: boolean }[] {
+  const hitsByGroup = new Map<string, Set<string>>();
+  for (const device of devices) {
+    if (!device.group) continue;
+    const hits = hitsByGroup.get(device.group.id) ?? new Set<string>();
+    hits.add(device.id);
+    hitsByGroup.set(device.group.id, hits);
+  }
+  const seen = new Set<string>();
+  const items: { device: QueryDevice; members: QueryDevice[]; hits: Set<string>; autoExpand: boolean }[] = [];
+  for (const device of devices) {
+    if (!device.group) {
+      items.push({ device, members: [], hits: new Set([device.id]), autoExpand: false });
+      continue;
+    }
+    if (seen.has(device.group.id)) continue;
+    seen.add(device.group.id);
+    const [main, ...subs] = getGroupMembers(edition, device);
+    const hits = hitsByGroup.get(device.group.id) ?? new Set<string>();
+    const mainHit = main ? hits.has(main.id) : false;
+    items.push({ device: main ?? device, members: subs, hits, autoExpand: Boolean(keyword.trim()) && !mainHit && subs.some((sub) => hits.has(sub.id)) });
+  }
+  return items;
+}
+
 /** 按注册状态动态加入的设备（不进缓存：注册 / 解绑后立刻生效）。 */
 function dynamicDevices(edition: AppEdition): QueryDevice[] {
   const { workgroupId, tenant } = getQueryDataset(edition).anchor;
@@ -345,7 +433,8 @@ function getQueryDataset(edition: AppEdition) {
     const dataset = getOverviewDataset(edition);
     const projects = new Map(dataset.projects.map((project) => [project.id, project]));
     const tenantByWorkgroup = buildTenantLookup(dataset.org);
-    const devices = dataset.devices.map((device) => {
+    // 演示组梯在设备总览数据里也有一份；设备查询这边用 createGroupDemoDevices 生成（卡片字段与注册页演示设备一致），这里先跳过
+    const devices = dataset.devices.filter((device) => !device.group).map((device) => {
       const project = projects.get(device.projectId);
       return { ...toQueryDevice(device, project), tenant: project ? tenantByWorkgroup.get(project.workgroupId) : undefined };
     });
@@ -354,6 +443,8 @@ function getQueryDataset(edition: AppEdition) {
     const registered = createRegisteredSmlDevice(anchor?.workgroupId ?? "");
     devices.unshift({ ...registered, tenant: anchor ? tenantByWorkgroup.get(anchor.workgroupId) : undefined });
     devices.unshift({ ...createRichEventsDevice(anchor?.workgroupId ?? ""), tenant: anchor ? tenantByWorkgroup.get(anchor.workgroupId) : undefined });
+    // 演示组梯（模拟数据）
+    devices.push(...createGroupDemoDevices(anchor?.workgroupId ?? "").map((device) => ({ ...device, tenant: anchor ? tenantByWorkgroup.get(anchor.workgroupId) : undefined })));
     entry = { devices, byId: new Map(devices.map((device) => [device.id, device])), anchor: { workgroupId: anchor?.workgroupId ?? "", tenant: anchor ? tenantByWorkgroup.get(anchor.workgroupId) : undefined } };
     cache.set(edition, entry);
   }

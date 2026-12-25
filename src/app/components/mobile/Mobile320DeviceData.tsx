@@ -33,7 +33,8 @@ import { MobileBottomBar, MobilePageTitle, type MobileLang } from "./MobileShell
  *
  * 三个页签：模块信息（主模块 + 每个已配置传感器的子模块）、楼层信息（配置完成时间、面板照片、楼层标签及间距，可编辑标签）、
  * 实时数据（电梯运行数据 + 每个传感器的温湿度与所选传感器功能对应的方格）。内容都来自前面填写的配置。
- * 若之前跳过了安装检查（`skipped`），楼层信息和实时数据页会给出「楼层学习未完成」的提示。
+ * 新注册设备的楼层信息页会提示：电梯仍在学习楼层间距，初始录入的数值并非最终结果；
+ * 若跳过安装检查，实时数据页也会提示楼层信息可能不准确。
  */
 type Tab = "module" | "floor" | "realtime";
 
@@ -73,7 +74,7 @@ const copy = {
   },
 } as const;
 
-export function Mobile320DeviceData({ language, serial, sensors, floors, skipped, registered = false, unconfigured = [], smlPending = false, onBack, onRefresh, onFloorLabels, onReconfigure, onConfigureSensors, onComplete }: {
+export function Mobile320DeviceData({ language, serial, sensors, floors, skipped, registered = false, unconfigured = [], smlPending = false, floorLearningPending = !registered, onBack, onRefresh, onFloorLabels, onReconfigure, onConfigureSensors, onComplete }: {
   language: MobileLang;
   serial: string;
   /** 已启用的传感器（轿门 A / B、机房）。 */
@@ -87,6 +88,8 @@ export function Mobile320DeviceData({ language, serial, sensors, floors, skipped
   unconfigured?: RegistrationSensorKind[];
   /** 已注册设备线下新增了 SML（设计与 310 一致）：顶部提示「立即注册」，注册后模块信息与实时数据多一套 SML 数据。 */
   smlPending?: boolean;
+  /** 是否仍在学习楼层间距。新注册设备与本会话内刚完成注册后再次进入的设备均应提示。 */
+  floorLearningPending?: boolean;
   onBack: () => void;
   onRefresh: () => void;
   onFloorLabels: (labels: string[]) => void;
@@ -133,7 +136,7 @@ export function Mobile320DeviceData({ language, serial, sensors, floors, skipped
         </StickyTabBar>
         <div className="mt-4 flex flex-col gap-3">
           {tab === "module" && <ModuleTab language={language} serial={serial} sensors={sensors} paired={paired} unconfigured={unconfigured} sml={sml} source={source} />}
-          {tab === "floor" && <FloorTab language={language} floors={floors} skipped={skipped} onFloorLabels={onFloorLabels} />}
+          {tab === "floor" && <FloorTab language={language} floors={floors} showLearningNotice={floorLearningPending} onFloorLabels={onFloorLabels} />}
           {tab === "realtime" && <RealtimeTab language={language} sensors={sensors.filter((sensor) => !unconfigured.includes(sensor.kind))} paired={paired} skipped={skipped} sml={sml} source={source} />}
         </div>
       </div>
@@ -215,7 +218,7 @@ function ModuleTab({ language, serial, sensors, paired, unconfigured, sml, sourc
   );
 }
 
-function FloorTab({ language, floors, skipped, onFloorLabels }: { language: MobileLang; floors: RegistrationFloor[]; skipped: boolean; onFloorLabels: (labels: string[]) => void }) {
+function FloorTab({ language, floors, showLearningNotice, onFloorLabels }: { language: MobileLang; floors: RegistrationFloor[]; showLearningNotice: boolean; onFloorLabels: (labels: string[]) => void }) {
   const t = copy[language];
   const [draft, setDraft] = useState<string[] | null>(null);
   const editing = draft !== null;
@@ -249,7 +252,7 @@ function FloorTab({ language, floors, skipped, onFloorLabels }: { language: Mobi
           </div>
         </header>
         <div className="flex flex-col gap-2 p-3">
-          {skipped && <NoticeBar>{t.floorLearning}</NoticeBar>}
+          {showLearningNotice && <NoticeBar>{t.floorLearning}</NoticeBar>}
           <FloorDetails
             language={language}
             floors={floors}

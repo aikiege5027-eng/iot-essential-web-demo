@@ -1,13 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Select } from "tdesign-react";
 import emptyIllustration from "../../imports/MainContent/a61db6f0d80700688e3c9c49f1c3d1437e8f0bd9.png";
 import type { AppEdition } from "../data/accounts";
 import { EMPTY_DEVICE_FILTERS, type DeviceFilterKey, type DeviceFilters } from "../data/deviceOverview";
-import { getQueryDevice, loadRecentDeviceIds, pushRecentDeviceId, searchDevices, type QueryDevice } from "../data/deviceQuery";
+import { getQueryDevice, groupRecentDevices, groupSearchResults, loadRecentDeviceIds, pushRecentDeviceId, searchDevices, type QueryDevice } from "../data/deviceQuery";
 import { deviceCopy, overviewCopy } from "./device-overview/copy";
 import { filterOptions, getFilterOrder } from "./device-overview/DeviceFilterView";
 import { deviceQueryCopy, type Language } from "./device-query/copy";
 import { DeviceInfoCard } from "./device-query/DeviceInfoCard";
+import { GroupChildItem, GroupChildren } from "./device-query/GroupElevator";
 import { ImageWithFallback } from "./figma/ImageWithFallback";
 import { IoTListPageTemplate, type IoTFilterField } from "./templates/iot-list-page";
 
@@ -61,6 +62,38 @@ export default function DeviceQueryContent({
     () => recentIds.map((id) => getQueryDevice(edition, id)).filter((device): device is QueryDevice => Boolean(device)),
     [edition, recentIds],
   );
+  // 最近查看里的组梯：同组合并成一张主梯卡片，默认折叠；展开后副梯挂在主梯下面
+  const recentItems = useMemo(() => groupRecentDevices(edition, recent), [edition, recent]);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  const toggleGroup = (groupId: string) =>
+    setExpandedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+
+  // 搜索结果里的组梯：同组合并成一张主梯卡片（带模块信息），可展开看副梯。
+  // 关键字命中副梯（而非主梯）时默认展开这一组，并描边、滚动到命中的副梯。
+  const resultItems = useMemo(() => groupSearchResults(edition, results, applied?.keyword ?? ""), [applied, edition, results]);
+  const [expandedResultGroups, setExpandedResultGroups] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    setExpandedResultGroups(new Set(resultItems.filter((item) => item.autoExpand).map((item) => item.device.group!.id)));
+  }, [resultItems]);
+  const toggleResultGroup = (groupId: string) =>
+    setExpandedResultGroups((current) => {
+      const next = new Set(current);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!resultItems.some((item) => item.autoExpand)) return;
+    // 等展开的副梯渲染出来后，把第一张命中的副梯滚到可视区中间
+    const frame = requestAnimationFrame(() => listRef.current?.querySelector("[data-search-hit]")?.scrollIntoView({ block: "center", behavior: "smooth" }));
+    return () => cancelAnimationFrame(frame);
+  }, [resultItems, page]);
 
   const submit = (nextKeyword = keyword) => {
     setApplied({ keyword: nextKeyword.trim(), stewardOnly, multi, filters });
@@ -96,8 +129,9 @@ export default function DeviceQueryContent({
     ),
   }));
 
-  const pageResults = results.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const list = applied ? pageResults : recent;
+  // 分页与结果数按合并后的条目计（一组组梯算一条）
+  const pageResults = resultItems.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const list = applied ? pageResults : recentItems;
 
   const empty = (
     <div className="flex flex-col items-center justify-center py-12">
@@ -157,7 +191,7 @@ export default function DeviceQueryContent({
       getRowKey={(device) => device.id}
       customBodyHeader={
         <h2 id="device-query-list-title" className="text-h5 font-semibold text-primary-text" aria-live="polite">
-          {applied ? t.results(results.length) : t.recent}
+          {applied ? t.results(resultItems.length) : t.recent}
         </h2>
       }
       customBody={
@@ -165,23 +199,78 @@ export default function DeviceQueryContent({
           {list.length === 0 ? (
             empty
           ) : (
-            <ul className="flex flex-col gap-3">
-              {list.map((device) => (
-                <li key={device.id}>
-                  <DeviceInfoCard device={device} language={language} edition={edition} showModules={Boolean(applied)} onOpen={() => openDevice(device)} />
-                </li>
-              ))}
+            <ul ref={listRef} className="flex flex-col gap-3">
+              {applied
+                ? pageResults.map(({ device, members, hits }) => {
+                    const groupId = device.group?.id;
+                    const expanded = Boolean(groupId && expandedResultGroups.has(groupId));
+                    const childrenId = `device-query-result-group-${device.id}`;
+                    return (
+                      <li key={device.id}>
+                        <DeviceInfoCard
+                          device={device}
+                          language={language}
+                          edition={edition}
+                          showModules
+                          onOpen={() => openDevice(device)}
+                          groupMembers={groupId && members.length > 0 ? { members, expanded, controlsId: childrenId, onToggle: () => toggleResultGroup(groupId) } : undefined}
+                        />
+                        {expanded && (
+                          <GroupChildren id={childrenId}>
+                            {members.map((member) => (
+                              <GroupChildItem key={member.id}>
+                                <DeviceInfoCard
+                                  device={member}
+                                  language={language}
+                                  edition={edition}
+                                  showModules
+                                  // 命中效果只在搜索框里仍是这次搜索的关键字时显示：清空或改动搜索框后即消失（展开状态保留）
+                                  highlighted={Boolean(applied?.keyword) && keyword.trim() === applied?.keyword && hits.has(member.id) && !hits.has(device.id)}
+                                  onOpen={() => openDevice(member)}
+                                />
+                              </GroupChildItem>
+                            ))}
+                          </GroupChildren>
+                        )}
+                      </li>
+                    );
+                  })
+                : recentItems.map(({ device, members }) => {
+                    const groupId = device.group?.id;
+                    const expanded = Boolean(groupId && expandedGroups.has(groupId));
+                    const childrenId = `device-query-group-${device.id}`;
+                    return (
+                      <li key={device.id}>
+                        <DeviceInfoCard
+                          device={device}
+                          language={language}
+                          edition={edition}
+                          onOpen={() => openDevice(device)}
+                          groupMembers={groupId && members.length > 0 ? { members, expanded, controlsId: childrenId, onToggle: () => toggleGroup(groupId) } : undefined}
+                        />
+                        {expanded && (
+                          <GroupChildren id={childrenId}>
+                            {members.map((member) => (
+                              <GroupChildItem key={member.id}>
+                                <DeviceInfoCard device={member} language={language} edition={edition} onOpen={() => openDevice(member)} />
+                              </GroupChildItem>
+                            ))}
+                          </GroupChildren>
+                        )}
+                      </li>
+                    );
+                  })}
             </ul>
           )}
         </section>
       }
       pagination={
-        applied && results.length > PAGE_SIZE
+        applied && resultItems.length > PAGE_SIZE
           ? {
               current: page,
               pageSize: PAGE_SIZE,
-              total: results.length,
-              totalContent: t.total(results.length),
+              total: resultItems.length,
+              totalContent: t.total(resultItems.length),
               showJumper: true,
               onChange: (current) => setPage(current),
             }
