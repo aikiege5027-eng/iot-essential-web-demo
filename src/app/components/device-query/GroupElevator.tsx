@@ -117,7 +117,8 @@ const DOT_TONE: Record<QueryDevice["status"], string> = {
  * 主梯卡片底部的「同组梯」信息行：分割线 + 「同组 N 台」+ 成员胶囊（梯号、设备号、云管家状态圆点）+ 展开开关。
  * 展开后胶囊隐藏（下面已经列出完整子卡片），只留台数与「收起」。
  * compact：移动端胶囊只放梯号，不放设备号。
- * 整行在卡片拉伸点击区（::after）之上，点开关不会误进主梯详情。
+ * 整行用 relative（不设 z-index）：按文档顺序排在卡片拉伸点击区（::after）之后，点开关不会误进主梯详情；
+ * 也不会盖到吸顶的搜索工具栏（z-10）上面。
  */
 export function GroupMembersRow({
   members,
@@ -138,7 +139,7 @@ export function GroupMembersRow({
   // Web：不加分隔线、不显示「同组 N 台」，展开开关 14/22 无 hover 底色，成员胶囊与主梯编号胶囊同外框（「L2 副 | 80000002」），展开后也保留
   if (!compact) {
     return (
-      <div className="relative z-10 flex items-center gap-2 text-foot12 text-secondary-text">
+      <div className="relative flex items-center gap-2 text-foot12 text-secondary-text">
         {/* 展开 / 收起都保留成员胶囊 */}
         <ul className="m-0 flex min-w-0 list-none flex-wrap gap-2 p-0">
           {members.map((member) => (
@@ -163,7 +164,7 @@ export function GroupMembersRow({
   }
   // 移动端（compact）：保持原样，「同组 N 台」+ 只放梯号的小胶囊
   return (
-    <div className="relative z-10 flex items-center gap-2 border-t border-stroke pt-3 text-foot12 text-secondary-text">
+    <div className="relative flex items-center gap-2 border-t border-stroke pt-3 text-foot12 text-secondary-text">
       <span className="shrink-0">{t.count(members.length)}</span>
       {!expanded && (
         <ul className="m-0 flex min-w-0 list-none flex-wrap gap-1 p-0">
